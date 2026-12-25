@@ -19,8 +19,8 @@ const manifestPaths = {
   },
 };
 
-export default defineConfig(({ command }) => ({
-  base: command === "build" ? PAGES_BASE : "/",
+export default defineConfig(({ command, isPreview }) => ({
+  base: command === "build" || isPreview ? PAGES_BASE : "/",
   plugins: [react(), manifestPaths],
   build: {
     rollupOptions: {
@@ -29,6 +29,7 @@ export default defineConfig(({ command }) => ({
         menu: page("menu.html"),
         panel: page("panel.html"),
         demo: page("demo.html"),
+        lab: page("lab.html"),
       },
     },
   },

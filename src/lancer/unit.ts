@@ -35,9 +35,6 @@ export interface UnitState {
   effects: Effect[];
   resist: DamageType[];
   checks: Check[];
-  acted: number;
-  /** Timers as they were before this round's turns, so un-marking a turn restores them. */
-  ticked: Record<string, number>;
 }
 
 export interface Unit extends UnitState {
@@ -45,14 +42,19 @@ export interface Unit extends UnitState {
   detail: string;
   kind: "pc" | "npc";
   activations: number;
+  /** Turns finished this round. */
+  acted: number;
+  /** Turns ever started and ended. One more started than ended means it is going now. */
+  started: number;
+  ended: number;
   evasion: number;
   edef: number;
   speed: number;
   save: number;
   sensors: number;
   hidden: boolean;
-  /** Turns and timers just before the last "Next round", for "Back". */
-  lastRound?: { acted: number; turns: Record<string, number> };
+  /** Turn counts just before the last "Next round", for "Back". */
+  lastRound?: { acted: number; started: number; ended: number };
   /** Most recent last. */
   history: { label: string; state: UnitState }[];
 }
@@ -100,7 +102,8 @@ export function blankUnit(): Unit {
     resist: [],
     checks: [],
     acted: 0,
-    ticked: {},
+    started: 0,
+    ended: 0,
     activations: 1,
     evasion: 8,
     edef: 8,
@@ -128,8 +131,6 @@ export function snapshot(u: Unit): UnitState {
     effects: u.effects.map((e) => ({ ...e })),
     resist: [...u.resist],
     checks: u.checks.map((c) => ({ ...c })),
-    acted: u.acted,
-    ticked: { ...u.ticked },
   };
 }
 
@@ -152,19 +153,31 @@ export function undo(u: Unit): Unit {
 export function readUnit(raw: unknown): Unit | undefined {
   if (!raw || typeof raw !== "object" || !("hpMax" in raw)) return undefined;
   const unit = { ...blankUnit(), ...(raw as Partial<Unit>) };
+  const { ticked: _ticked, ...rest } = upgrade(unit) as Unit & {
+    ticked?: unknown;
+  };
   return {
-    ...upgrade(unit),
-    history: unit.history.map((h) => ({ ...h, state: upgrade(h.state) })),
+    ...rest,
+    lastRound:
+      unit.lastRound?.started === undefined ? undefined : unit.lastRound,
+    history: unit.history.map((h) => {
+      // Version 0.1 kept turn markers in the undo history.
+      const {
+        acted: _acted,
+        ticked: _old,
+        ...state
+      } = upgrade(h.state) as UnitState & { acted?: number; ticked?: unknown };
+      return { ...h, state };
+    }),
   };
 }
 
-/** Version 0.1 stored effects as a list of names called "statuses". */
+/** The first version stored effects as a list of names called "statuses". */
 function upgrade<T extends UnitState>(state: T & { statuses?: string[] }): T {
   const { statuses, ...rest } = state;
   if (!statuses) return state;
   return {
     ...rest,
     effects: statuses.map((name) => ({ id: newId(), name })),
-    ticked: state.ticked ?? {},
   } as unknown as T;
 }

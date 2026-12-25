@@ -8,13 +8,11 @@ import {
   hasEffect,
   removeEffect,
   fullRepair,
-  hasActed,
   inDangerZone,
   isDestroyed,
   isMeltingDown,
   loseOne,
   readCheck,
-  toggleActed,
 } from "../lancer/rules";
 import {
   blankUnit,
@@ -27,9 +25,11 @@ import {
   Unit,
 } from "../lancer/unit";
 import { addToRoster, useRoster } from "../roster";
-import { canSee, useStore } from "../store";
+import { saveShowNpcs } from "../settings";
+import { canSee, canSeeStats, Token, useStore } from "../store";
 import { EffectList, EffectPicker, ExpiredEffects } from "./Effects";
 import { NumberInput } from "./NumberInput";
+import { TurnButton } from "./TurnButton";
 
 type Edit = (fn: (u: Unit) => Unit) => void;
 type Props = { unit: Unit; edit: Edit };
@@ -43,9 +43,14 @@ export function UnitMenu() {
   const edit: Edit = (fn) => {
     store.update([token.id], (u) => u && fn(u));
   };
+  if (!canSeeStats(store, token))
+    return (
+      <NpcBasics key={token.id} token={token} unit={token.unit} edit={edit} />
+    );
   return (
     <UnitEditor
       key={token.id}
+      token={token}
       unit={token.unit}
       edit={edit}
       isGm={store.role === "GM"}
@@ -83,12 +88,36 @@ function Assign({ tokenId }: { tokenId: string }) {
   );
 }
 
+/** What a player gets for an NPC: effects and turns, but no stats. */
+function NpcBasics({ token, unit, edit }: Props & { token: Token }) {
+  return (
+    <div className="stack">
+      <header>
+        <div className="title">
+          <strong>{unit.name}</strong>
+          <small>NPC stats are hidden</small>
+        </div>
+        <button onClick={() => saveShowNpcs(true)}>Show stats</button>
+      </header>
+      {isDestroyed(unit) && <div className="alert">Destroyed</div>}
+      <ExpiredEffects unit={unit} edit={edit} />
+      <TurnButton token={token} wide />
+      <EffectList unit={unit} edit={edit} showZone={false} />
+      <EffectPicker
+        active={unit.effects.map((e) => e.name)}
+        onAdd={(name, timer) => edit((u) => addEffect(u, name, timer))}
+      />
+    </div>
+  );
+}
+
 function UnitEditor({
+  token,
   unit,
   edit,
   isGm,
   remove,
-}: Props & { isGm: boolean; remove: () => void }) {
+}: Props & { token: Token; isGm: boolean; remove: () => void }) {
   const [tab, setTab] = useState<"Damage" | "Effects" | "Stats">("Damage");
   const last = unit.history.at(-1);
   return (
@@ -101,7 +130,7 @@ function UnitEditor({
         {isGm && (
           <button
             aria-pressed={unit.hidden}
-            title="Hide or show this token's stats for players"
+            title="Hide this unit's stats from players, even if they show NPC stats"
             onClick={() => edit((u) => ({ ...u, hidden: !u.hidden }))}
           >
             {unit.hidden ? "Hidden" : "Hide"}
@@ -156,13 +185,7 @@ function UnitEditor({
       />
       {unit.burn > 0 && <BurnRow unit={unit} edit={edit} />}
 
-      <button
-        className={hasActed(unit) ? "wide on" : "wide"}
-        onClick={() => edit(toggleActed)}
-      >
-        {hasActed(unit) ? "Acted this round" : "Mark as acted"}
-        {unit.activations > 1 && ` (${unit.acted}/${unit.activations})`}
-      </button>
+      <TurnButton token={token} wide />
 
       <nav>
         {(["Damage", "Effects", "Stats"] as const).map((t) => (
@@ -440,15 +463,9 @@ function EffectsTab({ unit, edit }: Props) {
   return (
     <div className="stack">
       <EffectList unit={unit} edit={edit} />
-      {unit.effects.some((e) => e.turns !== undefined) && (
-        <small>
-          Timers drop by 1 when this unit acts. If you add one during its own
-          turn, count that turn too.
-        </small>
-      )}
       <EffectPicker
         active={unit.effects.map((e) => e.name)}
-        onAdd={(name) => edit((u) => addEffect(u, name))}
+        onAdd={(name, timer) => edit((u) => addEffect(u, name, timer))}
       />
       <small>Resistance</small>
       <div className="chips">

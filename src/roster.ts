@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { clearTimer } from "./lancer/timers";
 import { readUnit, Unit } from "./lancer/unit";
 
 /** Imported units waiting to be placed. Kept in this browser only. */
@@ -36,10 +37,14 @@ export function addToRoster(units: Unit[]) {
       id: Math.random().toString(36).slice(2),
       unit: {
         ...unit,
+        // Rounds and other units' turns mean nothing outside this scene.
+        effects: unit.effects.map((e) =>
+          e.mode === "round" || e.owner ? clearTimer(e) : e,
+        ),
         history: [],
         checks: [],
         acted: 0,
-        ticked: {},
+        started: unit.ended,
         lastRound: undefined,
         hidden: false,
       },

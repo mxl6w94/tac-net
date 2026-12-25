@@ -347,3 +347,60 @@ input[type="search"] {
 .expired {
   border-color: var(--text);
 }
+
+select {
+  font: inherit;
+  color: inherit;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  min-height: 28px;
+  min-width: 0;
+  width: 100%;
+}
+.timer-choice {
+  display: flex;
+  gap: 4px;
+}
+/* Turns are dark and rounds are gold, the same as on the map. */
+.effect-row .unit-turn {
+  background: #1d1f28;
+  color: #fff;
+  font-weight: 700;
+}
+.effect-row .unit-round {
+  background: #a8740a;
+  border-color: #a8740a;
+  color: #fff;
+  font-weight: 700;
+}
+.effect-hint {
+  display: block;
+  padding: 2px 6px 0;
+}
+.turn {
+  display: flex;
+  gap: 4px;
+}
+.turn .going {
+  flex: 1;
+}
+button.going {
+  background: #1f8a57;
+  border-color: #1f8a57;
+  color: #fff;
+  font-weight: 600;
+}
+.unit.now {
+  box-shadow: inset 3px 0 #1f8a57;
+  background: color-mix(in srgb, #1f8a57 18%, transparent);
+}
+.going-now {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  border: 2px solid #1f8a57;
+  border-radius: 8px;
+  padding: 5px 8px;
+}

@@ -1,17 +1,29 @@
+import OBR from "@owlbear-rodeo/sdk";
 import { ChangeEvent, Fragment, useState } from "react";
 import { importCompcon } from "../lancer/importer";
 import {
   addEffect,
   hasActed,
+  isActive,
   isDestroyed,
   isMeltingDown,
-  toggleActed,
 } from "../lancer/rules";
 import { Unit } from "../lancer/unit";
 import { addToRoster, removeFromRoster, useRoster } from "../roster";
-import { canSee, nextRound, previousRound, Token, useStore } from "../store";
+import { saveShowNpcs } from "../settings";
+import {
+  activeToken,
+  canSee,
+  canSeeStats,
+  nextRound,
+  previousRound,
+  setRound,
+  Token,
+  useStore,
+} from "../store";
 import { EffectPicker, ExpiredEffects } from "./Effects";
 import { NumberInput } from "./NumberInput";
+import { TurnButton } from "./TurnButton";
 
 export function Panel() {
   const store = useStore();
@@ -20,6 +32,7 @@ export function Panel() {
   const waiting = units.filter(
     (t) => !hasActed(t.unit!) && !isDestroyed(t.unit!),
   ).length;
+  const going = activeToken(store);
   return (
     <div className="stack">
       <header>
@@ -30,7 +43,7 @@ export function Panel() {
               <NumberInput
                 label="Round"
                 value={store.combat.round}
-                onChange={(round) => store.setCombat({ round })}
+                onChange={(round) => setRound(store, round)}
               />
             ) : (
               store.combat.round
@@ -53,6 +66,14 @@ export function Panel() {
           </>
         )}
       </header>
+      {going && (
+        <div className="going-now">
+          <strong>
+            {canSee(store, going) ? going.unit!.name : "Someone"} is going
+          </strong>
+          {canSee(store, going) && <TurnButton token={going} />}
+        </div>
+      )}
       <Side
         title="Players"
         tokens={units.filter((t) => t.unit!.kind === "pc")}
@@ -64,8 +85,33 @@ export function Panel() {
           press Place.
         </p>
       )}
+      {!isGm && (
+        <button
+          aria-pressed={store.showNpcs}
+          onClick={() => saveShowNpcs(!store.showNpcs)}
+        >
+          {store.showNpcs ? "NPC stats shown" : "Show NPC stats"}
+        </button>
+      )}
       <GroupEffects units={units} />
       <Roster />
+      {isGm && (
+        <button
+          onClick={() => {
+            OBR.popover.open({
+              id: "com.tac-net/lab",
+              url: `${import.meta.env.BASE_URL}lab.html`,
+              width: 380,
+              height: 460,
+              anchorReference: "POSITION",
+              anchorPosition: { left: 480, top: 90 },
+              disableClickAway: true,
+            });
+          }}
+        >
+          Window and storage test
+        </button>
+      )}
     </div>
   );
 }
@@ -76,13 +122,15 @@ function Side({ title, tokens }: { title: string; tokens: Token[] }) {
   return (
     <section>
       <h2>{title}</h2>
-      {tokens.map(({ id, unit }) => {
-        const u = unit!;
+      {tokens.map((token) => {
+        const { id } = token;
+        const u = token.unit!;
+        const stats = canSeeStats(store, token);
         const done = hasActed(u);
         return (
           <Fragment key={id}>
             <div
-              className={`unit ${done || isDestroyed(u) ? "done" : ""} ${store.selection.includes(id) ? "selected" : ""}`}
+              className={`unit ${done || isDestroyed(u) ? "done" : ""} ${store.selection.includes(id) ? "selected" : ""} ${isActive(u) ? "now" : ""}`}
             >
               <button
                 className="unit-name"
@@ -96,25 +144,16 @@ function Side({ title, tokens }: { title: string; tokens: Token[] }) {
                 <small>
                   {isDestroyed(u)
                     ? "Destroyed"
-                    : `HP ${u.hp}/${u.hpMax}${u.heatMax > 0 ? `  Heat ${u.heat}/${u.heatMax}` : ""}`}
-                  {isMeltingDown(u) && <b> Meltdown</b>}
-                  {u.checks.length > 0 && !isDestroyed(u) && (
+                    : !stats
+                      ? "NPC"
+                      : `HP ${u.hp}/${u.hpMax}${u.heatMax > 0 ? `  Heat ${u.heat}/${u.heatMax}` : ""}`}
+                  {stats && isMeltingDown(u) && <b> Meltdown</b>}
+                  {stats && u.checks.length > 0 && !isDestroyed(u) && (
                     <b> Check needed</b>
                   )}
                 </small>
               </button>
-              {!isDestroyed(u) && (
-                <button
-                  aria-pressed={done}
-                  onClick={() => store.update([id], (x) => x && toggleActed(x))}
-                >
-                  {done
-                    ? "Acted"
-                    : u.activations > 1
-                      ? `Act ${u.acted}/${u.activations}`
-                      : "Act"}
-                </button>
-              )}
+              <TurnButton token={token} />
             </div>
             <ExpiredEffects
               unit={u}
@@ -223,10 +262,10 @@ function GroupEffects({ units }: { units: Token[] }) {
       <h2>Add an effect to {chosen.length} selected units</h2>
       <EffectPicker
         active={everyone}
-        onAdd={(name) =>
+        onAdd={(name, timer) =>
           store.update(
             chosen.map((t) => t.id),
-            (u) => u && addEffect(u, name),
+            (u) => u && addEffect(u, name, timer),
           )
         }
       />

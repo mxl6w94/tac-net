@@ -3,8 +3,16 @@ import statusData from "@massif/lancer-data/lib/statuses.json";
 export interface Effect {
   id: string;
   name: string;
-  /** Turns left. Missing means no timer. */
+  /** How long it lasts, counted from `base`. Missing means no timer. See timers.ts. */
   turns?: number;
+  /** Counts turns unless this says rounds. */
+  mode?: "round";
+  /** Token whose turns are counted. Missing means whoever has the effect. */
+  owner?: string;
+  /** Counts at the end of the turn unless this says start. */
+  at?: "start";
+  /** The owner's started turns, or the round, when the timer was set. */
+  base?: number;
   /** A stopped timer keeps its number but does not count down. */
   stopped?: boolean;
   note?: string;
@@ -29,6 +37,31 @@ const TIMED = [
   "Slowed",
   "Stunned",
 ];
+/** Most urgent first, because the map only has room for a few names. */
+const URGENT = [
+  "Stunned",
+  "Shut Down",
+  "Down and Out",
+  "Jammed",
+  "Exposed",
+  "Immobilized",
+  "Impaired",
+  "Shredded",
+  "Slowed",
+  "Prone",
+  "Lock On",
+  "Engaged",
+  "Invisible",
+  "Hidden",
+];
+export function byUrgency(effects: Effect[]): Effect[] {
+  const rank = (e: Effect) => {
+    const i = URGENT.indexOf(e.name);
+    return i < 0 ? URGENT.length : i;
+  };
+  return [...effects].sort((a, b) => rank(a) - rank(b));
+}
+
 /** Worked out from heat, so it is never added by hand. */
 export const DANGER_ZONE = "Danger Zone";
 
@@ -71,6 +104,3 @@ export function searchEffects(query: string): EffectInfo[] {
 }
 
 export const newId = () => Math.random().toString(36).slice(2, 9);
-export const isExpired = (e: Effect) => e.turns === 0 && !e.stopped;
-export const effectLabel = (e: Effect) =>
-  e.turns === undefined ? e.name : `${e.name} ${e.turns}`;

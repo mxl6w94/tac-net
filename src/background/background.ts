@@ -1,6 +1,9 @@
 import OBR, { Image, isImage, Item } from "@owlbear-rodeo/sdk";
 import { readUnit, Unit } from "../lancer/unit";
-import { UNIT_KEY } from "../obr/keys";
+import { timeLeft } from "../lancer/timers";
+import { COMBAT_KEY, UNIT_KEY } from "../obr/keys";
+import { loadShowNpcs, onSettingsChange } from "../settings";
+import { Combat, makeClock } from "../store";
 import { getImageCenter } from "./mathHelpers";
 import { buildOverlay } from "./overlay";
 
@@ -28,7 +31,16 @@ function requestDraw(items: Item[]) {
 }
 
 async function draw(items: Item[]) {
-  const dpi = await OBR.scene.grid.getDpi();
+  const [dpi, scene] = await Promise.all([
+    OBR.scene.grid.getDpi(),
+    OBR.scene.getMetadata(),
+  ]);
+  const combat = scene[COMBAT_KEY] as Combat | undefined;
+  const clock = makeClock(
+    items.map((i) => ({ id: i.id, unit: readUnit(i.metadata[UNIT_KEY]) })),
+    combat?.round ?? 1,
+  );
+  const showNpcs = loadShowNpcs();
   const remove: string[] = [];
   const add: Item[] = [];
   const seen = new Set<string>();
@@ -37,9 +49,11 @@ async function draw(items: Item[]) {
     if (!isImage(item)) continue;
     const unit = readUnit(item.metadata[UNIT_KEY]);
     if (!unit) continue;
-    const effectsOnly = unit.hidden && role === "PLAYER";
+    const effectsOnly =
+      role === "PLAYER" && (unit.hidden || (unit.kind === "npc" && !showNpcs));
+    const times = unit.effects.map((e) => timeLeft(e, unit, clock));
     seen.add(item.id);
-    const key = `${effectsOnly} ${drawKey(item, unit, dpi)}`;
+    const key = `${effectsOnly} ${times} ${drawKey(item, unit, dpi)}`;
     const old = drawn.get(item.id);
     if (old?.key === key) continue;
     if (old) remove.push(...old.ids);
@@ -60,6 +74,7 @@ async function draw(items: Item[]) {
       },
       unit,
       dpi,
+      clock,
       effectsOnly,
     );
     drawn.set(item.id, { key, ids: overlay.map((o) => o.id) });
@@ -78,12 +93,7 @@ async function draw(items: Item[]) {
 
 /** Position is left out: attachments follow their token. */
 function drawKey(item: Image, unit: Unit, dpi: number) {
-  const {
-    history: _history,
-    ticked: _ticked,
-    lastRound: _lastRound,
-    ...shown
-  } = unit;
+  const { history: _history, lastRound: _lastRound, ...shown } = unit;
   return JSON.stringify([
     shown,
     item.scale,
@@ -100,6 +110,16 @@ async function redrawAll() {
   if (!(await OBR.scene.isReady())) return;
   requestDraw(await OBR.scene.items.getItems());
 }
+
+// Temporary: answers the pop-out window of the test page (lab.tsx).
+window.addEventListener("message", async (e) => {
+  if (e.origin !== location.origin || e.data !== "tac-net-lab") return;
+  const items = await OBR.scene.items.getItems();
+  (e.source as Window).postMessage(
+    { units: items.filter((i) => i.metadata[UNIT_KEY]).length },
+    e.origin,
+  );
+});
 
 OBR.onReady(async () => {
   const every = [
@@ -149,6 +169,8 @@ OBR.onReady(async () => {
   });
   OBR.scene.items.onChange(requestDraw);
   OBR.scene.grid.onChange(redrawAll);
+  OBR.scene.onMetadataChange(redrawAll);
+  onSettingsChange(redrawAll);
   OBR.scene.onReadyChange((ready) => {
     // Local items belong to the scene, so a new scene starts empty.
     drawn.clear();

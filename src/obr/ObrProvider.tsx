@@ -1,6 +1,7 @@
 import OBR, { Item, Metadata } from "@owlbear-rodeo/sdk";
 import { ReactNode, useEffect, useMemo, useState } from "react";
 import { readUnit } from "../lancer/unit";
+import { useShowNpcs } from "../settings";
 import { Combat, Store, StoreContext, Token } from "../store";
 import { COMBAT_KEY, UNIT_KEY } from "./keys";
 
@@ -12,6 +13,7 @@ const toTokens = (items: Item[]): Token[] =>
   items.filter(isToken).map((i) => ({
     id: i.id,
     name: i.name,
+    visible: i.visible,
     unit: readUnit(i.metadata[UNIT_KEY]),
   }));
 
@@ -34,6 +36,8 @@ export function ObrProvider({ children }: { children: ReactNode }) {
   const [tokens, setTokens] = useState<Token[]>([]);
   const [selection, setSelection] = useState<string[]>([]);
   const [combat, setCombatState] = useState<Combat>({ round: 1 });
+
+  const showNpcs = useShowNpcs();
 
   useEffect(() => {
     if (!OBR.isAvailable) return;
@@ -75,6 +79,7 @@ export function ObrProvider({ children }: { children: ReactNode }) {
       tokens,
       selection,
       combat,
+      showNpcs,
       async update(ids, fn) {
         if (ids.length === 0) return;
         try {
@@ -88,7 +93,9 @@ export function ObrProvider({ children }: { children: ReactNode }) {
                   ? readUnit(JSON.parse(JSON.stringify(raw)))
                   : undefined;
                 const next = fn(unit, ids.indexOf(draft.id));
-                if (next) draft.metadata[UNIT_KEY] = next;
+                // JSON drops undefined fields, which saved data should not contain.
+                if (next)
+                  draft.metadata[UNIT_KEY] = JSON.parse(JSON.stringify(next));
                 else delete draft.metadata[UNIT_KEY];
               }
             },
@@ -104,7 +111,7 @@ export function ObrProvider({ children }: { children: ReactNode }) {
         await OBR.player.select([id]).catch(fail);
       },
     }),
-    [role, dark, tokens, selection, combat],
+    [role, dark, tokens, selection, combat, showNpcs],
   );
 
   if (!ready) return null;

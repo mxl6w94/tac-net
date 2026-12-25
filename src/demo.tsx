@@ -4,7 +4,8 @@ import { useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { buildOverlay } from "./background/overlay";
 import { blankUnit, Unit } from "./lancer/unit";
-import { Combat, Store, StoreContext, Token } from "./store";
+import { useShowNpcs } from "./settings";
+import { Combat, makeClock, Store, StoreContext, Token } from "./store";
 import "./ui/app.css";
 import { Panel } from "./ui/Panel";
 import { UnitMenu } from "./ui/UnitMenu";
@@ -28,9 +29,10 @@ const pilot: Unit = {
   stressMax: 4,
 };
 const start: Token[] = [
-  { id: "a", name: "A", unit: pilot },
+  { id: "a", visible: true, name: "A", unit: pilot },
   {
     id: "b",
+    visible: true,
     name: "B",
     unit: {
       ...pilot,
@@ -42,7 +44,7 @@ const start: Token[] = [
       heat: 1,
       effects: [
         { id: "e1", name: "Impaired", turns: 2 },
-        { id: "e2", name: "Hidden" },
+        { id: "e2", name: "Hidden", turns: 3, mode: "round", base: 1 },
         { id: "e3", name: "Tethered", note: "Stay within 3 of the Witch" },
         { id: "e4", name: "Prone" },
       ],
@@ -51,6 +53,7 @@ const start: Token[] = [
   },
   {
     id: "c",
+    visible: true,
     name: "C",
     unit: {
       ...blankUnit(),
@@ -60,10 +63,9 @@ const start: Token[] = [
       hpMax: 15,
       heatMax: 8,
       armor: 1,
-      hidden: true,
     },
   },
-  { id: "d", name: "D" },
+  { id: "d", visible: true, name: "D" },
 ];
 
 function Shape({ item }: { item: Item }) {
@@ -117,6 +119,7 @@ function Demo() {
   const [combat, setCombat] = useState<Combat>({ round: 1 });
   const [role, setRole] = useState<Store["role"]>("GM");
   const [dark, setDark] = useState(true);
+  const showNpcs = useShowNpcs();
   const store = useMemo<Store>(
     () => ({
       role,
@@ -124,6 +127,7 @@ function Demo() {
       tokens,
       selection,
       combat,
+      showNpcs,
       async update(ids, fn) {
         latest.current = latest.current.map((t) =>
           ids.includes(t.id)
@@ -139,7 +143,7 @@ function Demo() {
         setSelection([id]);
       },
     }),
-    [role, dark, tokens, selection, combat],
+    [role, dark, tokens, selection, combat, showNpcs],
   );
   const frame = { width: 320, height: 640, borderRadius: 12 };
   const bg = { background: dark ? "#2b2e3b" : "#f1f3f9" };
@@ -194,7 +198,10 @@ function Demo() {
                       },
                       t.unit!,
                       DPI,
-                      role === "PLAYER" && t.unit!.hidden,
+                      makeClock(tokens, combat.round),
+                      role === "PLAYER" &&
+                        (t.unit!.hidden ||
+                          (t.unit!.kind === "npc" && !showNpcs)),
                     ).map((o) => <Shape key={o.id} item={o} />)}
                 </g>
               );

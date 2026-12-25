@@ -2,17 +2,23 @@ import { describe, expect, it } from "vitest";
 import {
   addEffect,
   applyDamage,
+  cancelTurn,
   editEffect,
   endRound,
+  endTurn,
+  hasActed,
+  isActive,
   reopenRound,
   calculateDamage,
   finishCheck,
   isMeltingDown,
   loseOne,
   readCheck,
-  toggleActed,
+  startTurn,
+  takeBackTurn,
 } from "./rules";
-import { CORE_EFFECTS, isExpired, searchEffects } from "./effects";
+import { Clock, isExpired, setTimer, timeLeft } from "./timers";
+import { byUrgency, CORE_EFFECTS, searchEffects } from "./effects";
 import { blankUnit, MAX_HISTORY, readUnit, undo, Unit } from "./unit";
 
 const pc = (p: Partial<Unit> = {}): Unit => ({
@@ -28,6 +34,11 @@ const pc = (p: Partial<Unit> = {}): Unit => ({
   ...p,
 });
 const fx = (name: string, turns?: number) => ({ id: name, name, turns });
+const clock = (round = 1, units: Record<string, Unit> = {}): Clock => ({
+  round,
+  counts: (id) => units[id],
+});
+const turn = (u: Unit) => endTurn(startTurn(u));
 const hit = (damage: number, heat = 0, burn = 0) => ({ damage, heat, burn });
 
 describe("calculateDamage", () => {
@@ -177,18 +188,41 @@ describe("checks", () => {
 });
 
 describe("turns", () => {
-  it("counts multiple activations, then clears", () => {
-    let u: Unit = { ...blankUnit(), activations: 2 };
-    u = toggleActed(u);
-    expect(u.acted).toBe(1);
-    u = toggleActed(u);
-    expect(u.acted).toBe(2);
-    expect(toggleActed(u).acted).toBe(0);
+  it("starts, ends and takes back a turn", () => {
+    const going = startTurn(pc());
+    expect(isActive(going)).toBe(true);
+    expect(startTurn(going)).toEqual(going);
+    expect(isActive(cancelTurn(going))).toBe(false);
+    const done = endTurn(going);
+    expect(done).toMatchObject({ acted: 1, started: 1, ended: 1 });
+    expect(hasActed(done)).toBe(true);
+    expect(takeBackTurn(done)).toMatchObject({
+      acted: 0,
+      started: 0,
+      ended: 0,
+    });
+  });
+  it("counts multiple activations", () => {
+    const once = turn(pc({ activations: 2 }));
+    expect(hasActed(once)).toBe(false);
+    expect(hasActed(turn(once))).toBe(true);
+  });
+  it("a destroyed unit does not block everyone else", () => {
+    expect(isActive({ ...startTurn(pc()), structure: 0 })).toBe(false);
+  });
+  it("the next round ends a turn in progress, and can be reversed", () => {
+    const going = startTurn(pc());
+    const next = endRound(going);
+    expect(next).toMatchObject({ acted: 0, started: 1, ended: 1 });
+    expect(isActive(reopenRound(next))).toBe(true);
+  });
+  it("undo changes stats, never whose turn it is", () => {
+    const u = endTurn(applyDamage(startTurn(pc()), hit(3)));
+    expect(undo(u)).toMatchObject({ hp: 15, acted: 1, ended: 1 });
   });
 });
 
 describe("effects", () => {
-  const turns = (u: Unit) => u.effects.map((e) => e.turns);
   it("has the 15 core effects, each with a description", () => {
     expect(CORE_EFFECTS).toHaveLength(15);
     for (const e of CORE_EFFECTS) {
@@ -204,54 +238,125 @@ describe("effects", () => {
     expect(searchEffects("zzz")).toEqual([]);
     expect(searchEffects("").map((e) => e.name)).not.toContain("Danger Zone");
   });
+  it("ranks every core effect, with custom ones last", () => {
+    const names = byUrgency([fx("Smoke"), fx("Hidden"), fx("Stunned")]);
+    expect(names.map((e) => e.name)).toEqual(["Stunned", "Hidden", "Smoke"]);
+    for (const e of searchEffects(""))
+      expect(byUrgency([fx("Smoke"), fx(e.name)])[0].name).toBe(e.name);
+  });
   it("times short effects by default and leaves the rest open", () => {
     const u = addEffect(addEffect(pc(), "Stunned"), "Prone");
-    expect(turns(u)).toEqual([1, undefined]);
+    expect(u.effects.map((e) => e.turns)).toEqual([1, undefined]);
     expect(addEffect(u, "Stunned").effects).toHaveLength(2);
   });
-  it("counts down when the unit acts, and back up if that is reversed", () => {
-    let u = pc({ effects: [fx("Impaired", 1), fx("Slowed", 3), fx("Prone")] });
-    u = toggleActed(u);
-    expect(turns(u)).toEqual([0, 2, undefined]);
-    expect(u.effects.map(isExpired)).toEqual([true, false, false]);
-    expect(turns(undo(u))).toEqual([1, 3, undefined]);
-    expect(turns(toggleActed(u))).toEqual([1, 3, undefined]);
-  });
-  it("a stopped timer holds its number", () => {
-    const u = editEffect(pc({ effects: [fx("Slowed", 2)] }), "Slowed", {
-      stopped: true,
-    });
-    expect(turns(toggleActed(u))).toEqual([2]);
-  });
-  it("counts each round once, whether or not the turn was marked", () => {
-    const u = pc({ effects: [fx("Slowed", 3)] });
-    expect(turns(endRound(toggleActed(u)))).toEqual([2]);
-    expect(turns(endRound(u))).toEqual([2]);
-    expect(turns(reopenRound(endRound(u)))).toEqual([3]);
-    const back = reopenRound(endRound(toggleActed(u)));
-    expect(back).toMatchObject({ acted: 1 });
-    expect(turns(back)).toEqual([2]);
-  });
-  it("undoing an old change does not bring back last round's marker", () => {
-    const u = endRound(applyDamage(toggleActed(pc()), hit(3)));
-    expect(undo(u)).toMatchObject({ hp: 15, acted: 0 });
-  });
-  it("undoing an old change does not give a timer its turn back", () => {
-    const u = applyDamage(pc({ effects: [fx("Slowed", 3)] }), hit(3));
-    expect(turns(undo(endRound(u)))).toEqual([2]);
-    expect(turns(undo(undo(endRound(toggleActed(u)))))).toEqual([2]);
-  });
-  it("reads tokens saved by version 0.1", () => {
-    const { effects: _e, ticked: _t, ...rest } = pc();
-    const { history: _h, ...state } = rest;
-    const old = {
+  it("reads tokens saved by older versions", () => {
+    const { history: _h, started: _s, ended: _e, ...rest } = pc();
+    const first = {
       ...rest,
+      effects: undefined,
       statuses: ["Prone"],
-      history: [{ label: "x", state: { ...state, statuses: [] } }],
+      history: [{ label: "x", state: { ...rest, statuses: [] } }],
     };
-    const u = readUnit(JSON.parse(JSON.stringify(old)))!;
+    const u = readUnit(JSON.parse(JSON.stringify(first)))!;
     expect(u.effects).toMatchObject([{ name: "Prone" }]);
     expect(undo(u).effects).toEqual([]);
-    expect(toggleActed(u).acted).toBe(1);
+
+    const second = {
+      ...rest,
+      acted: 1,
+      ticked: { a: 2 },
+      lastRound: { acted: 0, turns: {} },
+      effects: [{ id: "a", name: "Slowed", turns: 2 }],
+      history: [{ label: "x", state: { ...rest, acted: 0, ticked: {} } }],
+    };
+    const v = readUnit(JSON.parse(JSON.stringify(second)))!;
+    expect(v).toMatchObject({ acted: 1, started: 0, ended: 0 });
+    expect(v.lastRound).toBeUndefined();
+    expect(undo(v).acted).toBe(1);
+    expect(timeLeft(v.effects[0], v, clock())).toBe(2);
+  });
+});
+
+describe("timers", () => {
+  const left = (u: Unit, c = clock()) =>
+    u.effects.map((e) => timeLeft(e, u, c));
+  it("added between turns, lasts to the end of the next turn", () => {
+    let u = addEffect(pc(), "Stunned");
+    u = startTurn(u);
+    expect(left(u)).toEqual([1]);
+    expect(left(endTurn(u))).toEqual([0]);
+    expect(left(takeBackTurn(endTurn(u)))).toEqual([1]);
+  });
+  it("added during its own turn, that turn does not count", () => {
+    const u = endTurn(addEffect(startTurn(pc()), "Stunned"));
+    expect(left(u)).toEqual([1]);
+    expect(isExpired(u.effects[0], u, clock())).toBe(false);
+    expect(left(turn(u))).toEqual([0]);
+    expect(isExpired(turn(u).effects[0], turn(u), clock())).toBe(true);
+  });
+  it("counts each round once, whether or not the turn was taken", () => {
+    const u = addEffect(pc(), "Slowed", { turns: 3 });
+    expect(left(endRound(turn(u)))).toEqual([2]);
+    expect(left(endRound(u))).toEqual([2]);
+    expect(left(reopenRound(endRound(u)))).toEqual([3]);
+  });
+  it("can follow another unit, at the start of its turn", () => {
+    const base = addEffect(pc(), "Impaired");
+    let witch = startTurn(pc());
+    const c = () => clock(1, { witch });
+    const u = editEffect(base, base.effects[0].id, (e) =>
+      setTimer(e, { owner: "witch", at: "start" }, base, c()),
+    );
+    expect(left(turn(u), c())).toEqual([1]);
+    witch = endTurn(witch);
+    expect(left(u, c())).toEqual([1]);
+    witch = startTurn(witch);
+    expect(left(u, c())).toEqual([0]);
+    expect(left(u, clock())).toEqual([1]);
+  });
+  it("rounds follow the round counter, not turns", () => {
+    const u = addEffect(pc(), "Smoke", { turns: 2, mode: "round", base: 3 });
+    expect(left(turn(turn(u)), clock(3))).toEqual([2]);
+    expect(left(u, clock(4))).toEqual([1]);
+    expect(left(u, clock(3))).toEqual([2]);
+    expect(left(u, clock(9))).toEqual([0]);
+    expect(left(u, clock(1))).toEqual([2]);
+  });
+  it("switches between turns and rounds keeping the time left", () => {
+    const u = turn(addEffect(pc(), "Slowed", { turns: 3 }));
+    const r = setTimer(u.effects[0], { mode: "round" }, u, clock(5));
+    expect(timeLeft(r, u, clock(5))).toBe(2);
+    expect(timeLeft(r, u, clock(6))).toBe(1);
+    const t = setTimer(r, { mode: undefined }, u, clock(6));
+    expect(timeLeft(t, turn(u), clock(6))).toBe(0);
+  });
+  it("editing the number keeps counting the turn in progress", () => {
+    const u = startTurn(addEffect(pc(), "Slowed"));
+    const e = setTimer(u.effects[0], { turns: 2 }, u, clock());
+    expect(timeLeft(e, u, clock())).toBe(2);
+    expect(timeLeft(e, endTurn(u), clock())).toBe(1);
+  });
+  it("stops and starts again", () => {
+    let u = turn(addEffect(pc(), "Slowed", { turns: 3 }));
+    const set = (stopped?: boolean) =>
+      (u = editEffect(u, u.effects[0].id, (e) =>
+        setTimer(e, { stopped }, u, clock()),
+      ));
+    set(true);
+    u = turn(turn(u));
+    expect(left(u)).toEqual([2]);
+    set(undefined);
+    expect(left(u)).toEqual([2]);
+    expect(left(turn(u))).toEqual([1]);
+  });
+  it("adding the same effect again renews it", () => {
+    const u = addEffect(turn(addEffect(pc(), "Stunned")), "Stunned");
+    expect(left(u)).toEqual([1]);
+    const long = addEffect(addEffect(pc(), "Stunned", { turns: 3 }), "Stunned");
+    expect(left(long)).toEqual([3]);
+  });
+  it("undoing an older change does not give time back", () => {
+    const u = applyDamage(addEffect(pc(), "Slowed", { turns: 3 }), hit(3));
+    expect(left(undo(turn(u)))).toEqual([2]);
   });
 });

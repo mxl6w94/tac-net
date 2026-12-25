@@ -81,19 +81,39 @@ export function calculateDamage(
 export const hasEffect = (u: Pick<Unit, "effects">, name: string) =>
   u.effects.some((e) => e.name === name);
 
-/** Add an effect, or renew the timer of one that is already there. */
+export type AddTimer = Pick<Effect, "turns" | "mode" | "base">;
+
+/** Add an effect. If it is already there, a longer timer renews it. */
 function withEffect(
   effects: Effect[],
   name: string,
-  turns = findEffect(name)?.turns,
+  unit: Unit,
+  timer: AddTimer = { turns: findEffect(name)?.turns },
 ): Effect[] {
-  if (!effects.some((e) => e.name === name))
-    return [...effects, { id: newId(), name, turns }];
-  return effects.map((e) =>
-    e.name === name && e.turns !== undefined && turns !== undefined
-      ? { ...e, turns: Math.max(e.turns, turns) }
-      : e,
-  );
+  const timed: AddTimer =
+    timer.turns === undefined || timer.mode === "round"
+      ? timer
+      : { ...timer, base: unit.started };
+  const old = effects.find((e) => e.name === name);
+  if (!old) return [...effects, { id: newId(), name, ...timed }];
+  // Only a plain timer on the unit's own turns can be compared with the new one.
+  if (
+    old.turns === undefined ||
+    timed.turns === undefined ||
+    old.mode ||
+    timed.mode ||
+    old.owner ||
+    old.at ||
+    old.stopped
+  )
+    return effects;
+  const passed = Math.max(0, unit.ended - (old.base ?? unit.started));
+  const renewed = {
+    ...old,
+    turns: Math.max(old.turns - passed, timed.turns),
+    base: unit.started,
+  };
+  return effects.map((e) => (e === old ? renewed : e));
 }
 
 /** Apply final numbers. Rolls HP and heat over into structure and stress and queues the checks. */
@@ -137,7 +157,7 @@ export function applyDamage(
     while (currentHeat > unit.heatMax && stress > 0) {
       if (unit.kind === "npc" && unit.stressMax <= 1) {
         // Core book p.283: these become Exposed instead of making a check.
-        effects = withEffect(effects, "Exposed");
+        effects = withEffect(effects, "Exposed", unit);
         currentHeat = unit.heatMax;
         break;
       }
@@ -248,12 +268,14 @@ export function readCheck(check: Check, rolls: number[]): CheckOutcome {
 export function finishCheck(unit: Unit, id: string, status?: string): Unit {
   return change(unit, "Check", {
     checks: unit.checks.filter((c) => c.id !== id),
-    effects: status ? withEffect(unit.effects, status) : unit.effects,
+    effects: status ? withEffect(unit.effects, status, unit) : unit.effects,
   });
 }
 
-export function addEffect(unit: Unit, name: string): Unit {
-  return change(unit, name, { effects: withEffect(unit.effects, name) });
+export function addEffect(unit: Unit, name: string, timer?: AddTimer): Unit {
+  return change(unit, name, {
+    effects: withEffect(unit.effects, name, unit, timer),
+  });
 }
 
 export function removeEffect(unit: Unit, id: string): Unit {
@@ -267,26 +289,12 @@ export function removeEffect(unit: Unit, id: string): Unit {
 export function editEffect(
   unit: Unit,
   id: string,
-  patch: Partial<Effect>,
+  fn: (e: Effect) => Effect,
 ): Unit {
   return change(unit, "Effect edited", {
-    effects: unit.effects.map((e) => (e.id === id ? { ...e, ...patch } : e)),
+    effects: unit.effects.map((e) => (e.id === id ? fn(e) : e)),
   });
 }
-
-const timers = (effects: Effect[]): Record<string, number> =>
-  Object.fromEntries(
-    effects.flatMap((e) => (e.turns === undefined ? [] : [[e.id, e.turns]])),
-  );
-const restoreTimers = (effects: Effect[], saved: Record<string, number>) =>
-  effects.map((e) => (e.id in saved ? { ...e, turns: saved[e.id] } : e));
-/** One of the unit's turns has ended. */
-const tick = (effects: Effect[]) =>
-  effects.map((e) =>
-    e.turns !== undefined && e.turns > 0 && !e.stopped
-      ? { ...e, turns: e.turns - 1 }
-      : e,
-  );
 
 export function fullRepair(unit: Unit): Unit {
   return change(unit, "Full repair", {
@@ -323,53 +331,35 @@ export const inDangerZone = (u: Unit) =>
   u.heatMax > 0 && u.heat * 2 >= u.heatMax;
 export const hasActed = (u: Unit) => u.acted >= Math.max(1, u.activations);
 
-/**
- * Click to end a turn, which counts down the timers. Clicking again after the
- * last activation takes the turns back and restores the timers.
- */
-export function toggleActed(u: Unit): Unit {
-  if (hasActed(u))
-    return change(u, "Turn taken back", {
-      acted: 0,
-      effects: restoreTimers(u.effects, u.ticked),
-      ticked: {},
-    });
-  return change(u, "Acted", {
-    acted: u.acted + 1,
-    effects: tick(u.effects),
-    ticked: u.acted === 0 ? timers(u.effects) : u.ticked,
-  });
-}
+/** It is this unit's turn right now. */
+export const isActive = (u: Unit) => u.started > u.ended && !isDestroyed(u);
 
-/** Start a new round. A unit nobody marked as acted still used up its turn. */
+export const startTurn = (u: Unit): Unit =>
+  u.started > u.ended ? u : { ...u, started: u.ended + 1 };
+export const endTurn = (u: Unit): Unit =>
+  u.started > u.ended ? { ...u, ended: u.started, acted: u.acted + 1 } : u;
+/** The turn was started by mistake. */
+export const cancelTurn = (u: Unit): Unit => ({ ...u, started: u.ended });
+export const takeBackTurn = (u: Unit): Unit =>
+  u.acted > 0 && u.started === u.ended
+    ? { ...u, acted: u.acted - 1, started: u.started - 1, ended: u.ended - 1 }
+    : u;
+
+/** A unit that never took its turn still used it up, so its timers move on. */
 export function endRound(u: Unit): Unit {
-  const missed = u.acted === 0 && !isDestroyed(u);
+  const done = endTurn(u);
+  const missed = done.acted === 0 ? 1 : 0;
   return {
-    ...u,
+    ...done,
     acted: 0,
-    ticked: {},
-    effects: missed ? tick(u.effects) : u.effects,
-    lastRound: { acted: u.acted, turns: timers(u.effects) },
-    // Undoing an older change must not bring back last round's marker or timers.
-    history: u.history.map((h) => ({
-      ...h,
-      state: {
-        ...h.state,
-        acted: 0,
-        ticked: {},
-        effects: h.state.acted === 0 ? tick(h.state.effects) : h.state.effects,
-      },
-    })),
+    started: done.started + missed,
+    ended: done.ended + missed,
+    lastRound: { acted: u.acted, started: u.started, ended: u.ended },
   };
 }
 
 /** Reverse endRound. */
 export function reopenRound(u: Unit): Unit {
   const { lastRound, ...rest } = u;
-  if (!lastRound) return u;
-  return {
-    ...rest,
-    acted: lastRound.acted,
-    effects: restoreTimers(u.effects, lastRound.turns),
-  };
+  return lastRound ? { ...rest, ...lastRound } : u;
 }

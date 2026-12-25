@@ -10,10 +10,12 @@ import {
 import {
   hasActed,
   inDangerZone,
+  isActive,
   isDestroyed,
   isMeltingDown,
 } from "../lancer/rules";
-import { effectLabel, findEffect } from "../lancer/effects";
+import { byUrgency, findEffect } from "../lancer/effects";
+import { Clock, timeLeft, timerLabel } from "../lancer/timers";
 import { Unit } from "../lancer/unit";
 import { createRoundedRectangle, getFillPortion } from "./mathHelpers";
 
@@ -39,8 +41,11 @@ const COLORS = {
   helpful: "#2f6690",
   custom: "#4b5163",
   hidden: "#1d1f28",
+  going: "#1f8a57",
+  turnChip: "#1d1f28",
+  roundChip: "#a8740a",
 };
-const MAX_NAMES = 3;
+const MAX_NAMES = 2;
 const LOCKED: AttachmentBehavior[] = ["ROTATION", "VISIBLE", "COPY", "SCALE"];
 
 /** Everything drawn on top of one token, in scene coordinates. */
@@ -48,6 +53,7 @@ export function buildOverlay(
   box: TokenBox,
   unit: Unit,
   dpi: number,
+  clock: Clock,
   /** What players see on a token whose stats are hidden. */
   effectsOnly = false,
 ): Item[] {
@@ -119,8 +125,9 @@ export function buildOverlay(
   // Effect names, below the token so they do not cover the art or the bars.
   const drawEffects = () => {
     const names = [
-      ...unit.effects.map((e) => ({
-        label: effectLabel(e),
+      ...byUrgency(unit.effects).map((e) => ({
+        label: e.name,
+        effect: e,
         color: !findEffect(e.name)
           ? COLORS.custom
           : findEffect(e.name)!.helpful
@@ -128,27 +135,59 @@ export function buildOverlay(
             : COLORS.harmful,
       })),
       ...(unit.burn > 0 && !effectsOnly
-        ? [{ label: `Burn ${unit.burn}`, color: COLORS.harmful }]
+        ? [
+            {
+              label: `Burn ${unit.burn}`,
+              color: COLORS.harmful,
+              effect: undefined,
+            },
+          ]
         : []),
     ];
     const h = 17 * s;
     let below = box.center.y + box.height / 2 + 2 * s;
-    names.slice(0, MAX_NAMES).forEach(({ label, color }, i) => {
+    names.slice(0, MAX_NAMES).forEach(({ label, color, effect }, i) => {
+      const time = effect && timeLeft(effect, unit, clock);
+      // Turns get a dark chip and rounds a gold one.
+      const chip = time === undefined ? 0 : 30 * s;
       const extra = i === MAX_NAMES - 1 ? names.length - MAX_NAMES : 0;
-      const shown = label.length > 18 ? `${label.slice(0, 17)}…` : label;
+      const fits = chip ? 14 : 18;
+      const shown =
+        label.length > fits ? `${label.slice(0, fits - 1)}…` : label;
       strip(left, below, width, h, color, 1, 0.9);
       text(
         extra > 0 ? `${shown}  +${extra}` : shown,
         left,
         below,
-        width,
+        width - chip,
         h,
         12 * s,
       );
+      if (effect && time !== undefined) {
+        const x = left + width - chip;
+        strip(
+          x,
+          below,
+          chip,
+          h,
+          effect.mode === "round" ? COLORS.roundChip : COLORS.turnChip,
+        );
+        text(timerLabel(effect, time), x, below, chip, h, 12 * s);
+      }
       below += h + 2 * s;
     });
   };
+  // Tags, from the top down. Most urgent first.
+  const tagH = 18 * s;
+  let top = box.center.y - box.height / 2 + 2 * s;
+  const tag = (label: string, color: string) => {
+    strip(left, top, width, tagH, color, 1, 0.9);
+    text(label, left, top, width, tagH, 13 * s);
+    top += tagH + 2 * s;
+  };
   if (effectsOnly) {
+    if (isDestroyed(unit)) tag("DESTROYED", COLORS.alert);
+    if (isActive(unit)) tag("TURN", COLORS.going);
     drawEffects();
     return items;
   }
@@ -213,14 +252,7 @@ export function buildOverlay(
   pips(unit.structure, unit.structureMax, COLORS.structure, false);
   pips(unit.stress, unit.stressMax, COLORS.stress, true);
 
-  // Tags, from the top down. Most urgent first.
-  const tagH = 18 * s;
-  let top = box.center.y - box.height / 2 + 2 * s;
-  const tag = (label: string, color: string) => {
-    strip(left, top, width, tagH, color, 1, 0.9);
-    text(label, left, top, width, tagH, 13 * s);
-    top += tagH + 2 * s;
-  };
+  if (isActive(unit)) tag("TURN", COLORS.going);
   if (unit.hidden) tag("STATS HIDDEN", COLORS.hidden);
   if (isDestroyed(unit)) tag("DESTROYED", COLORS.alert);
   else if (isMeltingDown(unit)) tag("MELTDOWN", COLORS.alert);
@@ -229,7 +261,8 @@ export function buildOverlay(
       unit.checks[0].type === "structure" ? "STRUCTURE!" : "OVERHEAT!",
       COLORS.alert,
     );
-  if (!isDestroyed(unit) && hasActed(unit)) tag("ACTED", COLORS.acted);
+  if (!isDestroyed(unit) && !isActive(unit) && hasActed(unit))
+    tag("ACTED", COLORS.acted);
   drawEffects();
   return items;
 }

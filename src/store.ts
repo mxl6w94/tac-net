@@ -1,10 +1,13 @@
 import { createContext, useContext } from "react";
-import { endRound, reopenRound } from "./lancer/rules";
+import { endRound, isActive, reopenRound } from "./lancer/rules";
+import { Clock } from "./lancer/timers";
 import { Unit } from "./lancer/unit";
 
 export interface Token {
   id: string;
   name: string;
+  /** False when the GM has hidden the token itself in Owlbear. */
+  visible: boolean;
   unit?: Unit;
 }
 export interface Combat {
@@ -16,6 +19,8 @@ export interface Store {
   tokens: Token[];
   selection: string[];
   combat: Combat;
+  /** This player chose to see NPC stats. */
+  showNpcs: boolean;
   /** Change a unit using its latest saved state. Return undefined to remove it. */
   update(
     ids: string[],
@@ -32,9 +37,27 @@ export function useStore(): Store {
   return store;
 }
 
-/** Players do not see hidden units. */
+/** Whether this person may know the unit is there at all. */
 export const canSee = (store: Store, t: Token) =>
-  store.role === "GM" || !t.unit?.hidden;
+  store.role === "GM" || (t.visible && !t.unit?.hidden);
+
+/** Players do not see NPC stats unless they turn that on. */
+export const canSeeStats = (store: Store, t: Token) =>
+  canSee(store, t) &&
+  (store.role === "GM" || t.unit?.kind !== "npc" || store.showNpcs);
+
+export const activeToken = (store: Store) =>
+  store.tokens.find((t) => t.unit && isActive(t.unit));
+
+export const makeClock = (
+  tokens: { id: string; unit?: Unit }[],
+  round: number,
+): Clock => ({
+  round,
+  counts: (id) => tokens.find((t) => t.id === id)?.unit,
+});
+export const clockOf = (store: Store) =>
+  makeClock(store.tokens, store.combat.round);
 
 const unitIds = (store: Store) =>
   store.tokens.filter((t) => t.unit).map((t) => t.id);
@@ -47,4 +70,27 @@ export async function nextRound(store: Store) {
 export async function previousRound(store: Store) {
   await store.update(unitIds(store), (u) => u && reopenRound(u));
   await store.setCombat({ round: Math.max(1, store.combat.round - 1) });
+}
+
+/** Typing a lower round (a new fight, usually) keeps round timers where they are. */
+export async function setRound(store: Store, round: number) {
+  const shift = round - store.combat.round;
+  if (shift < 0) {
+    const timed = store.tokens.filter((t) =>
+      t.unit?.effects.some((e) => e.mode === "round"),
+    );
+    await store.update(
+      timed.map((t) => t.id),
+      (u) =>
+        u && {
+          ...u,
+          effects: u.effects.map((e) =>
+            e.mode === "round" && e.base !== undefined
+              ? { ...e, base: e.base + shift }
+              : e,
+          ),
+        },
+    );
+  }
+  await store.setCombat({ round });
 }
