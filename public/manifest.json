@@ -1,17 +1,15 @@
 {
-  "name": "Owl Trackers",
-  "version": "1.4.4",
+  "name": "Tac-Net",
+  "version": "0.1.0",
   "manifest_version": 1,
-  "author": "Seamus Finlayson",
-  "homepage_url": "https://github.com/SeamusFinlayson/owl-trackers",
-  "icon": "/owl-trackers-logo.svg",
-  "background_url": "/src/background/background.html",
-  "description": "Elegant system-agnostic token trackers",
+  "description": "Lancer combat tracker: mech stats on tokens, damage, structure, heat and rounds",
+  "icon": "/icon.svg",
+  "background_url": "/background.html",
   "action": {
-    "title": "Owl Trackers",
-    "icon": "/owl-trackers-logo-outline.svg",
-    "popover": "/src/action/action.html",
-    "height": 400,
-    "width": 300
+    "title": "Tac-Net",
+    "icon": "/icon.svg",
+    "popover": "/panel.html",
+    "height": 560,
+    "width": 340
   }
 }

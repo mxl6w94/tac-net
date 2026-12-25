@@ -1,0 +1,170 @@
+import { Effect, newId } from "./effects";
+
+/** The combat state of one mech or NPC. This is stored on its token and is the only copy of these numbers. */
+export type DamageType = "kinetic" | "energy" | "explosive" | "burn" | "heat";
+export const DAMAGE_TYPES: DamageType[] = [
+  "kinetic",
+  "energy",
+  "explosive",
+  "burn",
+  "heat",
+];
+
+export interface Check {
+  id: string;
+  type: "structure" | "overheat";
+  /** Dice to roll: total structure or stress lost, including this one. */
+  dice: number;
+  /** Structure or stress left after this loss. */
+  remaining: number;
+}
+
+/** Everything that undo restores. */
+export interface UnitState {
+  hp: number;
+  hpMax: number;
+  heat: number;
+  heatMax: number;
+  structure: number;
+  structureMax: number;
+  stress: number;
+  stressMax: number;
+  armor: number;
+  overshield: number;
+  burn: number;
+  effects: Effect[];
+  resist: DamageType[];
+  checks: Check[];
+  acted: number;
+  /** Timers as they were before this round's turns, so un-marking a turn restores them. */
+  ticked: Record<string, number>;
+}
+
+export interface Unit extends UnitState {
+  name: string;
+  detail: string;
+  kind: "pc" | "npc";
+  activations: number;
+  evasion: number;
+  edef: number;
+  speed: number;
+  save: number;
+  sensors: number;
+  hidden: boolean;
+  /** Turns and timers just before the last "Next round", for "Back". */
+  lastRound?: { acted: number; turns: Record<string, number> };
+  /** Most recent last. */
+  history: { label: string; state: UnitState }[];
+}
+
+export const MAX_HISTORY = 5;
+
+export const NUMBER_KEYS = [
+  "hp",
+  "hpMax",
+  "heat",
+  "heatMax",
+  "structure",
+  "structureMax",
+  "stress",
+  "stressMax",
+  "armor",
+  "overshield",
+  "burn",
+  "activations",
+  "evasion",
+  "edef",
+  "speed",
+  "save",
+  "sensors",
+] as const;
+export type NumberKey = (typeof NUMBER_KEYS)[number];
+
+export function blankUnit(): Unit {
+  return {
+    name: "New unit",
+    detail: "",
+    kind: "npc",
+    hp: 10,
+    hpMax: 10,
+    heat: 0,
+    heatMax: 0,
+    structure: 1,
+    structureMax: 1,
+    stress: 1,
+    stressMax: 1,
+    armor: 0,
+    overshield: 0,
+    burn: 0,
+    effects: [],
+    resist: [],
+    checks: [],
+    acted: 0,
+    ticked: {},
+    activations: 1,
+    evasion: 8,
+    edef: 8,
+    speed: 4,
+    save: 10,
+    sensors: 10,
+    hidden: false,
+    history: [],
+  };
+}
+
+export function snapshot(u: Unit): UnitState {
+  return {
+    hp: u.hp,
+    hpMax: u.hpMax,
+    heat: u.heat,
+    heatMax: u.heatMax,
+    structure: u.structure,
+    structureMax: u.structureMax,
+    stress: u.stress,
+    stressMax: u.stressMax,
+    armor: u.armor,
+    overshield: u.overshield,
+    burn: u.burn,
+    effects: u.effects.map((e) => ({ ...e })),
+    resist: [...u.resist],
+    checks: u.checks.map((c) => ({ ...c })),
+    acted: u.acted,
+    ticked: { ...u.ticked },
+  };
+}
+
+/** Apply a change and remember the previous state so it can be undone. */
+export function change(u: Unit, label: string, patch: Partial<Unit>): Unit {
+  return {
+    ...u,
+    ...patch,
+    history: [...u.history, { label, state: snapshot(u) }].slice(-MAX_HISTORY),
+  };
+}
+
+export function undo(u: Unit): Unit {
+  const last = u.history.at(-1);
+  if (!last) return u;
+  return { ...u, ...last.state, history: u.history.slice(0, -1) };
+}
+
+/** Accept data written by an older version, or reject anything that is not a unit. */
+export function readUnit(raw: unknown): Unit | undefined {
+  if (!raw || typeof raw !== "object" || !("hpMax" in raw)) return undefined;
+  const unit = { ...blankUnit(), ...(raw as Partial<Unit>) };
+  return {
+    ...upgrade(unit),
+    history: unit.history.map((h) => ({ ...h, state: upgrade(h.state) })),
+  };
+}
+
+/** Version 0.1 stored effects as a list of names called "statuses". */
+function upgrade<T extends UnitState>(state: T & { statuses?: string[] }): T {
+  const { statuses, ...rest } = state;
+  if (!statuses) return state;
+  return {
+    ...rest,
+    effects: statuses.map((name) => ({ id: newId(), name })),
+    ticked: state.ticked ?? {},
+  } as unknown as T;
+}
