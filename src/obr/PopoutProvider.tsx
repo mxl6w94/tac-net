@@ -1,6 +1,6 @@
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Unit } from "../lancer/unit";
-import { Store, StoreContext } from "../store";
+import { Store, StoreContext, Token } from "../store";
 import { FromHub, HELLO_MS, SharedState, ToHub } from "./popout";
 
 /** The store for a pop-out window. Everything goes through the Owlbear tab. */
@@ -50,16 +50,25 @@ export function PopoutProvider({ children }: { children: ReactNode }) {
       async update(ids, fn) {
         const now = latest.current!;
         const units: [string, Unit | null][] = [];
-        const tokens = now.tokens.map((t) => {
+        const apply = (t: Token) => {
           if (!ids.includes(t.id)) return t;
           const unit = fn(t.unit, ids.indexOf(t.id));
           units.push([t.id, unit ?? null]);
           return { ...t, unit };
-        });
+        };
         // Show it at once. The saved version follows from Owlbear.
-        latest.current = { ...now, tokens };
+        latest.current = {
+          ...now,
+          tokens: now.tokens.map(apply),
+          bench: now.bench.map(apply),
+        };
         setState(latest.current);
         post({ tacnet: "units", units });
+      },
+      // The roster panel is never shown in this window.
+      async place() {},
+      saveToRoster(unit) {
+        post({ tacnet: "roster", unit });
       },
       async setCombat(combat) {
         post({ tacnet: "combat", combat });
@@ -83,10 +92,7 @@ export function PopoutProvider({ children }: { children: ReactNode }) {
         </p>
       )}
       {!store && !lost && <p className="muted">Connecting to Owlbear...</p>}
-      {store && !state!.scene && (
-        <p className="muted">Open a scene in Owlbear.</p>
-      )}
-      {store && state!.scene && (
+      {store && (
         <StoreContext.Provider value={store}>{children}</StoreContext.Provider>
       )}
     </div>

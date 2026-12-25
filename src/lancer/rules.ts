@@ -1,5 +1,5 @@
 import { Effect, findEffect, newId } from "./effects";
-import { change, Check, DamageType, Unit } from "./unit";
+import { change, Check, DamageType, GearState, Unit } from "./unit";
 
 export type DamageInput = Partial<Record<DamageType, number>>;
 export interface DamageOptions {
@@ -302,6 +302,9 @@ const repaired = (u: Unit): Partial<Unit> => ({
   structure: u.structureMax,
   stress: u.stressMax,
   repairs: u.repairsMax,
+  pilotHp: u.pilotHpMax,
+  gear: {},
+  coreSpent: false,
   overshield: 0,
   burn: 0,
   effects: [],
@@ -317,6 +320,45 @@ export const resetUnit = (unit: Unit): Unit =>
     ...unit.base,
     ...repaired({ ...unit, ...unit.base }),
     resist: [],
+    reserves: unit.reserves.map((r) => ({ ...r, used: false })),
+  });
+
+export const editGear = (
+  unit: Unit,
+  id: string,
+  label: string,
+  patch: GearState,
+): Unit =>
+  change(unit, label, {
+    gear: { ...unit.gear, [id]: { ...unit.gear[id], ...patch } },
+  });
+
+/** Stabilize can reload every weapon with the Loading tag. */
+export const reloadAll = (unit: Unit, ids: string[]): Unit =>
+  change(unit, "Reloaded", {
+    gear: Object.fromEntries(
+      Object.entries(unit.gear).map(([id, g]) => [
+        id,
+        ids.includes(id) ? { ...g, spent: false } : g,
+      ]),
+    ),
+  });
+
+/** One d6 for the whole NPC: everything with that number or lower is ready again. */
+export const rollRecharge = (
+  unit: Unit,
+  items: { id: string; on: number }[],
+  roll: number,
+): Unit =>
+  change(unit, `Recharge roll ${roll}`, {
+    gear: Object.fromEntries(
+      Object.entries(unit.gear).map(([id, g]) => [
+        id,
+        items.some((i) => i.id === id && roll >= i.on)
+          ? { ...g, spent: false }
+          : g,
+      ]),
+    ),
   });
 
 /** Lower structure or stress by one by hand, and queue the check that goes with it. */

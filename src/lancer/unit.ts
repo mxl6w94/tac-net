@@ -19,6 +19,22 @@ export interface Check {
   remaining: number;
 }
 
+/** Charges and damage of one weapon or system. Missing means untouched. */
+export interface GearState {
+  used?: number;
+  /** Uses when full, if changed by hand. */
+  max?: number;
+  /** Unloaded, or waiting to recharge. */
+  spent?: boolean;
+  destroyed?: boolean;
+}
+export interface Reserve {
+  id: string;
+  name: string;
+  note: string;
+  used: boolean;
+}
+
 /** Everything that undo restores. */
 export interface UnitState {
   hp: number;
@@ -34,6 +50,11 @@ export interface UnitState {
   burn: number;
   repairs: number;
   repairsMax: number;
+  pilotHp: number;
+  pilotHpMax: number;
+  gear: Record<string, GearState>;
+  coreSpent: boolean;
+  reserves: Reserve[];
   effects: Effect[];
   resist: DamageType[];
   checks: Check[];
@@ -43,6 +64,10 @@ export interface Unit extends UnitState {
   name: string;
   detail: string;
   kind: "pc" | "npc";
+  /** Same pilot and mech in every scene, so damage can follow them. */
+  link?: string;
+  /** Which saved sheet has this unit's weapons, talents and rules text. */
+  sheet?: string;
   activations: number;
   /** Turns finished this round. */
   acted: number;
@@ -90,6 +115,8 @@ export const NUMBER_KEYS = [
   "burn",
   "repairs",
   "repairsMax",
+  "pilotHp",
+  "pilotHpMax",
   "activations",
   "evasion",
   "edef",
@@ -117,6 +144,11 @@ export function blankUnit(): Unit {
     burn: 0,
     repairs: 0,
     repairsMax: 0,
+    pilotHp: 0,
+    pilotHpMax: 0,
+    gear: {},
+    coreSpent: false,
+    reserves: [],
     effects: [],
     resist: [],
     checks: [],
@@ -156,6 +188,11 @@ export function snapshot(u: Unit): UnitState {
     burn: u.burn,
     repairs: u.repairs,
     repairsMax: u.repairsMax,
+    pilotHp: u.pilotHp,
+    pilotHpMax: u.pilotHpMax,
+    gear: structuredClone(u.gear),
+    coreSpent: u.coreSpent,
+    reserves: u.reserves.map((r) => ({ ...r })),
     effects: u.effects.map((e) => ({ ...e })),
     resist: [...u.resist],
     checks: u.checks.map((c) => ({ ...c })),
@@ -169,6 +206,7 @@ const BASE_KEYS = [
   "structureMax",
   "stressMax",
   "repairsMax",
+  "pilotHpMax",
   "armor",
   "activations",
   "evasion",

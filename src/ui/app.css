@@ -496,3 +496,48 @@ button.reset {
   touch-action: none;
   background: linear-gradient(135deg, transparent 50%, var(--accent) 50%);
 }
+
+.item {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.item.broken .rules {
+  opacity: 0.55;
+}
+.item.broken summary strong {
+  text-decoration: line-through;
+}
+.rules summary {
+  cursor: pointer;
+}
+.rules summary small {
+  display: block;
+  padding-left: 15px;
+}
+.rules p {
+  white-space: pre-line;
+  margin: 6px 0 2px;
+  font-size: 13px;
+}
+.uses {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+button.quiet {
+  color: var(--soft);
+}
+.tabs .off-map {
+  border-style: dashed;
+}
+.buttons > span[role="status"] {
+  align-self: center;
+}
+nav[aria-label="Sheet pages"] {
+  grid-template-columns: repeat(auto-fit, minmax(80px, 1fr));
+}

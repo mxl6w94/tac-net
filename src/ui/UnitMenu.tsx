@@ -25,13 +25,13 @@ import {
   undo,
   Unit,
 } from "../lancer/unit";
-import { addToRoster, useRoster } from "../roster";
+import { isBench, useRoster } from "../roster";
 import { canSee, canSeeStats, Token, useStore } from "../store";
 import { EffectList, EffectPicker, ExpiredEffects } from "./Effects";
 import { NumberInput } from "./NumberInput";
 import { TurnButton } from "./TurnButton";
 
-type Edit = (fn: (u: Unit) => Unit) => void;
+export type Edit = (fn: (u: Unit) => Unit) => void;
 type Props = { unit: Unit; edit: Edit };
 
 export function UnitMenu() {
@@ -69,7 +69,7 @@ function Assign({ tokenId }: { tokenId: string }) {
         <button
           key={e.id}
           className="row-button"
-          onClick={() => store.update([tokenId], () => e.unit)}
+          onClick={() => store.place([tokenId], e)}
         >
           <span>{e.unit.name}</span>
           <small>{e.unit.detail}</small>
@@ -135,7 +135,7 @@ export function UnitEditor({
           <strong>{unit.name}</strong>
           <small>{unit.detail}</small>
         </div>
-        {isGm && (
+        {isGm && !isBench(token.id) && (
           <button
             aria-pressed={unit.hidden}
             title="Hide this unit's stats from players, even if they show NPC stats"
@@ -193,7 +193,7 @@ export function UnitEditor({
       />
       {unit.burn > 0 && <BurnRow unit={unit} edit={edit} />}
 
-      <TurnButton token={token} wide />
+      {!isBench(token.id) && <TurnButton token={token} wide />}
       {!inSheet && store.openSheet && (
         <button onClick={() => store.openSheet!(token.id)}>
           Open character sheet
@@ -209,7 +209,13 @@ export function UnitEditor({
       </nav>
       {tab === "Damage" && <DamageTab unit={unit} edit={edit} />}
       {tab === "Effects" && <EffectsTab unit={unit} edit={edit} />}
-      {tab === "Stats" && <StatsTab unit={unit} edit={edit} remove={remove} />}
+      {tab === "Stats" && (
+        <StatsTab
+          unit={unit}
+          edit={edit}
+          remove={isBench(token.id) ? undefined : remove}
+        />
+      )}
       <ResetButton edit={edit} />
     </div>
   );
@@ -226,8 +232,8 @@ function ResetButton({ edit }: { edit: Edit }) {
   return (
     <div className="card reset" role="alertdialog" aria-label="Confirm reset">
       <span>
-        Are you sure? This refills HP, structure, stress and repairs, clears
-        heat and effects, and undoes stats changed by hand.
+        Are you sure? This refills HP, structure, stress, repairs, uses and core
+        power, clears heat and effects, and undoes stats changed by hand.
       </span>
       <div className="buttons">
         <button
@@ -245,7 +251,7 @@ function ResetButton({ edit }: { edit: Edit }) {
   );
 }
 
-function Gauge({
+export function Gauge({
   unit,
   edit,
   label,
@@ -547,7 +553,8 @@ const STATS: [NumberKey, string][] = [
   ["activations", "Turns"],
 ];
 
-function StatsTab({ unit, edit, remove }: Props & { remove: () => void }) {
+function StatsTab({ unit, edit, remove }: Props & { remove?: () => void }) {
+  const store = useStore();
   const [saved, setSaved] = useState(false);
   const [confirming, setConfirming] = useState(false);
   return (
@@ -589,17 +596,18 @@ function StatsTab({ unit, edit, remove }: Props & { remove: () => void }) {
         <button
           title="Keep these numbers for the next scene"
           onClick={() => {
-            addToRoster([unit]);
+            store.saveToRoster(unit);
             setSaved(true);
           }}
         >
           {saved ? "Saved" : "Save to roster"}
         </button>
-        {confirming ? (
+        {remove && confirming && (
           <button className="danger" onClick={remove}>
             Really remove?
           </button>
-        ) : (
+        )}
+        {remove && !confirming && (
           <button onClick={() => setConfirming(true)}>Remove stats</button>
         )}
       </div>

@@ -1,8 +1,12 @@
 import { ReactNode, useState } from "react";
 import { NumberKey, change, Unit } from "../lancer/unit";
-import { canSeeStats, useStore } from "../store";
+import { isBench } from "../roster";
+import { canSeeStats, Token, useStore } from "../store";
+import { MechGear, NpcFeatures, PilotPage } from "./Gear";
 import { NumberInput } from "./NumberInput";
 import { UnitEditor } from "./UnitMenu";
+
+type View = "Combat" | "Mech gear" | "Features" | "Pilot";
 
 /** Every unit this person may see, one tab each. */
 export function Sheet({
@@ -15,19 +19,20 @@ export function Sheet({
   controls?: ReactNode;
 }) {
   const store = useStore();
-  const units = store.tokens
+  const [picked, setView] = useState<View>("Combat");
+  const placed = store.tokens
     .filter((t) => t.unit && canSeeStats(store, t))
     .sort(
       (a, b) => Number(b.unit!.kind === "pc") - Number(a.unit!.kind === "pc"),
     );
+  const units = [...placed, ...store.bench];
   const token = units.find((t) => t.id === unitId) ?? units[0];
   return (
     <div className="stack">
       {controls}
       {!token && (
         <p className="muted">
-          No sheets yet. Import a pilot in the Tac-Net panel and place it on a
-          token.
+          No sheets yet. Import a pilot in the Tac-Net panel.
         </p>
       )}
       {token && (
@@ -38,36 +43,106 @@ export function Sheet({
                 key={t.id}
                 role="tab"
                 aria-selected={t.id === token.id}
-                className={t.id === token.id ? "on" : ""}
+                className={`${t.id === token.id ? "on" : ""} ${isBench(t.id) ? "off-map" : ""}`}
+                title={isBench(t.id) ? "Not on this map" : undefined}
                 onClick={() => onPick(t.id)}
               >
                 {t.unit!.name}
               </button>
             ))}
           </div>
-          <div className="sheet" key={token.id}>
-            <div className="stack">
-              <Portraits unit={token.unit!} fallback={token.image} />
-              <SheetStats
-                unit={token.unit!}
-                edit={(fn) => store.update([token.id], (u) => u && fn(u))}
-              />
-              <button onClick={() => store.select(token.id)}>
-                Select on the map
-              </button>
-            </div>
-            <UnitEditor
-              token={token}
-              unit={token.unit!}
-              inSheet
-              isGm={store.role === "GM"}
-              edit={(fn) => store.update([token.id], (u) => u && fn(u))}
-              remove={() => store.update([token.id], () => undefined)}
-            />
-          </div>
+          <Pages
+            key={token.id}
+            token={token}
+            unit={token.unit!}
+            picked={picked}
+            setView={setView}
+          />
         </>
       )}
     </div>
+  );
+}
+
+function Pages({
+  token,
+  unit,
+  picked,
+  setView,
+}: {
+  token: Token;
+  unit: Unit;
+  picked: View;
+  setView: (v: View) => void;
+}) {
+  const store = useStore();
+  const sheet = unit.sheet ? store.sheets[unit.sheet] : undefined;
+  const views: View[] = sheet?.pilot
+    ? ["Combat", "Mech gear", "Pilot"]
+    : sheet && sheet.features.length > 0
+      ? ["Combat", "Features"]
+      : ["Combat"];
+  const view = views.includes(picked) ? picked : "Combat";
+  const edit = (fn: (u: Unit) => Unit) => {
+    store.update([token.id], (u) => u && fn(u));
+  };
+  return (
+    <>
+      {views.length > 1 && (
+        <nav aria-label="Sheet pages">
+          {views.map((v) => (
+            <button
+              key={v}
+              aria-pressed={v === view}
+              onClick={() => setView(v)}
+            >
+              {v}
+            </button>
+          ))}
+        </nav>
+      )}
+      {!sheet && (
+        <p className="muted">
+          Weapons, talents and features are missing. To add them, import this
+          unit's COMP/CON file again and press Place.
+        </p>
+      )}
+      {isBench(token.id) && (
+        <p className="muted">
+          Not on this map. Changes are kept and follow the pilot when placed.
+        </p>
+      )}
+      {view === "Combat" && (
+        <div className="sheet">
+          <div className="stack">
+            <Portraits unit={unit} fallback={token.image} />
+            <SheetStats unit={unit} edit={edit} />
+            {!isBench(token.id) && (
+              <button onClick={() => store.select(token.id)}>
+                Select on the map
+              </button>
+            )}
+          </div>
+          <UnitEditor
+            token={token}
+            unit={unit}
+            inSheet
+            isGm={store.role === "GM"}
+            edit={edit}
+            remove={() => store.update([token.id], () => undefined)}
+          />
+        </div>
+      )}
+      {view === "Mech gear" && sheet && (
+        <MechGear sheet={sheet} unit={unit} edit={edit} />
+      )}
+      {view === "Features" && sheet && (
+        <NpcFeatures sheet={sheet} unit={unit} edit={edit} />
+      )}
+      {view === "Pilot" && sheet?.pilot && (
+        <PilotPage pilot={sheet.pilot} unit={unit} edit={edit} />
+      )}
+    </>
   );
 }
 

@@ -2,7 +2,9 @@ import OBR, { Image, isImage, Item } from "@owlbear-rodeo/sdk";
 import { readUnit, Unit } from "../lancer/unit";
 import { timeLeft } from "../lancer/timers";
 import { COMBAT_KEY, UNIT_KEY } from "../obr/keys";
+import { serveCarry } from "../obr/carrySync";
 import { servePopouts } from "../obr/popout";
+import { reportFailure, updateUnits } from "../obr/scene";
 import { loadShowNpcs, onSettingsChange } from "../settings";
 import { Combat, makeClock } from "../store";
 import { getImageCenter } from "./mathHelpers";
@@ -94,7 +96,14 @@ async function draw(items: Item[]) {
 
 /** Position is left out: attachments follow their token. */
 function drawKey(item: Image, unit: Unit, dpi: number) {
-  const { history: _history, lastRound: _lastRound, ...shown } = unit;
+  // Only what the map shows, so using a grenade does not redraw the bars.
+  const {
+    history: _history,
+    lastRound: _lastRound,
+    gear: _gear,
+    reserves: _reserves,
+    ...shown
+  } = unit;
   return JSON.stringify([
     shown,
     item.scale,
@@ -114,6 +123,7 @@ async function redrawAll() {
 
 OBR.onReady(async () => {
   servePopouts();
+  serveCarry(updateUnits, reportFailure);
   const every = [
     { key: "layer", value: "CHARACTER", coordinator: "||" as const },
     { key: "layer", value: "MOUNT" },

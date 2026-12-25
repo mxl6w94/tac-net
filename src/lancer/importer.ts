@@ -3,6 +3,8 @@
 import frames from "@massif/lancer-data/lib/frames.json";
 import systems from "@massif/lancer-data/lib/systems.json";
 import coreBonuses from "@massif/lancer-data/lib/core_bonuses.json";
+import { nameFromId, npcSheet, pilotSheet, readReserves } from "./sheet";
+import { SheetData } from "./sheetTypes";
 import { blankUnit, Unit, withBase } from "./unit";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -10,6 +12,8 @@ type Any = any;
 
 export interface ImportResult {
   units: Unit[];
+  /** The sheet for each unit, in the same order. */
+  sheets: SheetData[];
   /** Things the user should check by hand. */
   warnings: string[];
 }
@@ -51,7 +55,21 @@ function bonusTotal(sources: Any[], id: string): number {
     .reduce((sum, b) => sum + num(b.val), 0);
 }
 
-function mechToUnit(pilot: Any, mech: Any, warnings: string[]): Unit {
+/** Short ID from the text, so identical NPCs share one saved sheet. */
+function textId(text: string) {
+  let a = 0xdeadbeef;
+  let b = 0x41c6ce57;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    a = Math.imul(a ^ c, 2654435761);
+    b = Math.imul(b ^ c, 1597334677);
+  }
+  return (a >>> 0).toString(36) + (b >>> 0).toString(36);
+}
+
+type Imported = { unit: Unit; sheet: SheetData };
+
+function mechToUnit(pilot: Any, mech: Any, warnings: string[]): Imported {
   const frameId = idOf(mech.frame);
   const frame =
     mech.frameData ?? (mech.frame?.stats ? mech.frame : find(frames, frameId));
@@ -77,15 +95,20 @@ function mechToUnit(pilot: Any, mech: Any, warnings: string[]): Unit {
     const data = item.data ?? find(systems, item.id);
     if (data) items.push(data);
     else
-      warnings.push(`${label}: unknown system "${item.id}". Check max stats.`);
+      warnings.push(
+        `${label}: imported, but "${nameFromId(item.id)}" is from an expansion this file does not describe. Check HP and armor if it changes them.`,
+      );
   }
+  const coreBonusItems: Any[] = [];
   for (const ref of pilot.core_bonuses ?? []) {
     const data =
       ref && typeof ref === "object"
         ? (ref.data ?? ref)
         : find(coreBonuses, ref);
-    if (data) items.push(data);
-    else warnings.push(`${label}: unknown core bonus "${ref}".`);
+    if (data) {
+      items.push(data);
+      coreBonusItems.push(data);
+    } else warnings.push(`${label}: unknown core bonus "${ref}".`);
   }
 
   const hpMax =
@@ -101,8 +124,24 @@ function mechToUnit(pilot: Any, mech: Any, warnings: string[]): Unit {
   // v3 leaves mech.stats at zero until the mech is used in play.
   const live = num(mech.stats?.max?.hp) > 0 ? mech.stats.current : undefined;
 
-  return withBase({
+  const sheet = pilotSheet({
+    pilot,
+    loadout,
+    frame,
+    systems,
+    coreBonuses: coreBonusItems,
+    grit,
+  });
+  const pilotHpMax = sheet.pilot!.hp;
+  const unit = withBase({
     ...blankUnit(),
+    link:
+      pilot.id && mech.id
+        ? `${String(pilot.id).slice(0, 8)}-${String(mech.id).slice(0, 8)}`
+        : undefined,
+    pilotHpMax,
+    pilotHp: pilotHpMax,
+    reserves: readReserves(pilot.reserves),
     name: pilot.callsign || pilot.name || "Pilot",
     detail: [mech.name, frame?.name].filter(Boolean).join(" / "),
     kind: "pc",
@@ -134,9 +173,10 @@ function mechToUnit(pilot: Any, mech: Any, warnings: string[]): Unit {
     portrait: picture(uploaded(mech), frame?.image_url),
     pilotPortrait: uploaded(pilot),
   });
+  return { unit, sheet };
 }
 
-function npcToUnit(npc: Any, warnings: string[]): Unit {
+function npcToUnit(npc: Any, warnings: string[]): Imported {
   const className = npc.class?.data?.name ?? npc.class?.name;
   const templates = (npc.templates ?? [])
     .map((t: Any) => t?.data?.name ?? t?.name)
@@ -162,7 +202,7 @@ function npcToUnit(npc: Any, warnings: string[]): Unit {
   const stress = withBonus("stress");
 
   // NPC files are templates, so every token starts fresh.
-  return withBase({
+  const unit = withBase({
     ...blankUnit(),
     name,
     detail,
@@ -190,6 +230,8 @@ function npcToUnit(npc: Any, warnings: string[]): Unit {
     size: num(max.size, 1),
     portrait: uploaded(npc),
   });
+  const tier = Math.max(1, num(npc.tier, 1));
+  return { unit, sheet: npcSheet(npc.features ?? npc.items ?? [], tier) };
 }
 
 /** Read a COMP/CON pilot (v2 or v3), NPC, or encounter export. */
@@ -200,21 +242,26 @@ export function importCompcon(raw: Any): ImportResult {
       ? raw.data
       : raw;
 
+  const found: Imported[] = [];
+  const result = (): ImportResult => ({
+    units: found.map(({ unit, sheet }) => ({
+      ...unit,
+      sheet: unit.link ?? textId(JSON.stringify(sheet)),
+    })),
+    sheets: found.map((f) => f.sheet),
+    warnings,
+  });
+
   if (Array.isArray(data?.mechs)) {
     if (data.mechs.length === 0) throw new Error("This pilot has no mechs.");
-    return {
-      units: data.mechs.map((m: Any) => mechToUnit(data, m, warnings)),
-      warnings,
-    };
+    for (const m of data.mechs) found.push(mechToUnit(data, m, warnings));
+    return result();
   }
   if (Array.isArray(data?.combatants)) {
-    const units: Unit[] = [];
     for (const c of data.combatants) {
       const actor = c.actor ?? c.npc;
       if (Array.isArray(actor?.mechs)) {
-        units.push(
-          ...actor.mechs.map((m: Any) => mechToUnit(actor, m, warnings)),
-        );
+        for (const m of actor.mechs) found.push(mechToUnit(actor, m, warnings));
         continue;
       }
       if (!actor?.class) {
@@ -224,12 +271,18 @@ export function importCompcon(raw: Any): ImportResult {
         continue;
       }
       const count = Math.max(1, Math.min(20, num(c.number, 1)));
-      const unit = npcToUnit(actor, warnings);
+      const { unit, sheet } = npcToUnit(actor, warnings);
       for (let i = 1; i <= count; i++)
-        units.push(count > 1 ? { ...unit, name: `${unit.name} ${i}` } : unit);
+        found.push({
+          unit: count > 1 ? { ...unit, name: `${unit.name} ${i}` } : unit,
+          sheet,
+        });
     }
-    return { units, warnings };
+    return result();
   }
-  if (data?.class) return { units: [npcToUnit(data, warnings)], warnings };
+  if (data?.class) {
+    found.push(npcToUnit(data, warnings));
+    return result();
+  }
   throw new Error("Not a COMP/CON pilot, NPC, or encounter file.");
 }

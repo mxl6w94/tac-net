@@ -1,11 +1,16 @@
 import OBR from "@owlbear-rodeo/sdk";
+import { SheetData } from "../lancer/sheetTypes";
 import { Unit } from "../lancer/unit";
+import { allSheets, benchOf, loadRoster, onRosterChange } from "../roster";
 import { loadShowNpcs, onSettingsChange, saveShowNpcs } from "../settings";
 import { Combat, Token } from "../store";
+import { toCarried } from "./carrySync";
 import {
   saveCombat,
+  saveToRoster,
   selectToken,
   toCombat,
+  toSheets,
   toTokens,
   updateUnits,
 } from "./scene";
@@ -19,6 +24,8 @@ export interface SharedState {
   dark: boolean;
   scene: boolean;
   tokens: Token[];
+  bench: Token[];
+  sheets: Record<string, SheetData>;
   selection: string[];
   combat: Combat;
   showNpcs: boolean;
@@ -26,6 +33,7 @@ export interface SharedState {
 export type ToHub =
   | { tacnet: "hello" }
   | { tacnet: "units"; units: [string, Unit | null][] }
+  | { tacnet: "roster"; unit: Unit }
   | { tacnet: "combat"; combat: Combat }
   | { tacnet: "select"; id: string }
   | { tacnet: "showNpcs"; show: boolean };
@@ -35,19 +43,27 @@ export type FromHub = { tacnet: "state"; state: SharedState };
 export const HELLO_MS = 1500;
 
 async function readState(): Promise<SharedState> {
-  const [role, theme, scene, selection] = await Promise.all([
+  const [role, theme, scene, selection, room] = await Promise.all([
     OBR.player.getRole(),
     OBR.theme.getTheme(),
     OBR.scene.isReady(),
     OBR.player.getSelection(),
+    OBR.room.getMetadata(),
   ]);
+  const [items, metadata] = scene
+    ? await Promise.all([OBR.scene.items.getItems(), OBR.scene.getMetadata()])
+    : [[], {}];
+  const tokens = toTokens(items);
+  const roster = loadRoster();
   return {
     role,
     dark: theme.mode === "DARK",
     scene,
     selection: selection ?? [],
-    tokens: scene ? toTokens(await OBR.scene.items.getItems()) : [],
-    combat: scene ? toCombat(await OBR.scene.getMetadata()) : { round: 1 },
+    tokens,
+    bench: benchOf(roster, tokens, toCarried(room)),
+    sheets: allSheets(roster, toSheets(metadata)),
+    combat: toCombat(metadata),
     showNpcs: loadShowNpcs(),
   };
 }
@@ -81,6 +97,11 @@ export function servePopouts() {
           (_, i) => m.units[i][1] ?? undefined,
         );
         break;
+      case "roster":
+        readState()
+          .then((s) => saveToRoster(m.unit, s.sheets[m.unit.sheet ?? ""]))
+          .catch(console.error);
+        break;
       case "combat":
         saveCombat(m.combat);
         break;
@@ -96,5 +117,7 @@ export function servePopouts() {
   OBR.scene.onMetadataChange(sendAll);
   OBR.scene.onReadyChange(sendAll);
   OBR.player.onChange(sendAll);
+  OBR.room.onMetadataChange(sendAll);
+  onRosterChange(sendAll);
   onSettingsChange(sendAll);
 }

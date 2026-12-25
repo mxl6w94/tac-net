@@ -4,6 +4,16 @@ import { useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { buildOverlay } from "./background/overlay";
 import { blankUnit, Unit } from "./lancer/unit";
+import {
+  addToRoster,
+  allSheets,
+  benchEntry,
+  benchOf,
+  isBench,
+  updateRosterUnit,
+  useRoster,
+} from "./roster";
+import { SheetData } from "./lancer/sheetTypes";
 import { saveShowNpcs, useShowNpcs } from "./settings";
 import { Combat, makeClock, Store, StoreContext, Token } from "./store";
 import "./ui/app.css";
@@ -122,8 +132,13 @@ function Demo() {
   const [dark, setDark] = useState(true);
   const showNpcs = useShowNpcs();
   const [sheet, setSheet] = useState<string>();
+  const roster = useRoster();
+  const [saved, setSaved] = useState<Record<string, SheetData>>({});
   const store = useMemo<Store>(
     () => ({
+      scene: true,
+      bench: benchOf(roster, tokens, {}),
+      sheets: allSheets(roster, saved),
       role,
       dark,
       tokens,
@@ -131,6 +146,11 @@ function Demo() {
       combat,
       showNpcs,
       async update(ids, fn) {
+        for (const id of ids.filter(isBench)) {
+          const entry = benchEntry(id);
+          const next = entry && fn(entry.unit, ids.indexOf(id));
+          if (next) updateRosterUnit(entry.id, next);
+        }
         latest.current = latest.current.map((t) =>
           ids.includes(t.id)
             ? { ...t, unit: fn(t.unit, ids.indexOf(t.id)) }
@@ -138,6 +158,17 @@ function Demo() {
         );
         setTokens(latest.current);
       },
+      async place(ids, { unit, sheet }) {
+        if (sheet && unit.sheet)
+          setSaved((s) => ({ ...s, [unit.sheet!]: sheet }));
+        await this.update(ids, (_, i) =>
+          ids.length > 1 ? { ...unit, name: `${unit.name} ${i + 1}` } : unit,
+        );
+      },
+      saveToRoster: (unit) =>
+        addToRoster([
+          { unit, sheet: unit.sheet ? saved[unit.sheet] : undefined },
+        ]),
       async setCombat(c) {
         setCombat(c);
       },
@@ -147,7 +178,7 @@ function Demo() {
       setShowNpcs: saveShowNpcs,
       openSheet: (id) => setSheet(id ?? "a"),
     }),
-    [role, dark, tokens, selection, combat, showNpcs],
+    [role, dark, tokens, selection, combat, showNpcs, roster, saved],
   );
   const frame = { width: 320, height: 640, borderRadius: 12 };
   const bg = { background: dark ? "#2b2e3b" : "#f1f3f9" };

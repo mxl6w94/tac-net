@@ -65,7 +65,7 @@ export function byUrgency(effects: Effect[]): Effect[] {
 /** Worked out from heat, so it is never added by hand. */
 export const DANGER_ZONE = "Danger Zone";
 
-const plain = (html: string) =>
+export const plain = (html: string) =>
   html
     .replace(/<li>/gi, "\n• ")
     .replace(/<br\s*\/?>|<\/p>/gi, "\n")

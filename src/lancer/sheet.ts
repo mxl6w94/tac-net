@@ -1,0 +1,317 @@
+import modData from "@massif/lancer-data/lib/mods.json";
+import gearData from "@massif/lancer-data/lib/pilot_gear.json";
+import skillData from "@massif/lancer-data/lib/skills.json";
+import tagData from "@massif/lancer-data/lib/tags.json";
+import talentData from "@massif/lancer-data/lib/talents.json";
+import weaponData from "@massif/lancer-data/lib/weapons.json";
+import { plain } from "./effects";
+import { RESERVES, shorten } from "./reserves";
+import { Entry, Item, PilotSheet, SheetData } from "./sheetTypes";
+import { Reserve } from "./unit";
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+type Any = any;
+
+const list = (x: Any): Any[] => (Array.isArray(x) ? x : x ? [x] : []);
+const find = (library: Any, id: string): Any =>
+  (library as Any[]).find((x) => x.id === id);
+
+/** "ms_armament_redundancy" reads better as "Armament Redundancy". */
+export const nameFromId = (id: string) =>
+  String(id)
+    .replace(/^[a-z]+_/, "")
+    .split("_")
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(" ");
+
+const UNKNOWN =
+  "This file does not include the rules for this item. A COMP/CON v3 export (Export Pilot) does.";
+
+/** Turns NPC values listed per tier, "{1/2/3}" or [1,2,3], into the right one. */
+const atTier = (value: Any, tier: number): Any =>
+  Array.isArray(value) ? (value[tier - 1] ?? value.at(-1)) : value;
+const clean = (html: Any, tier: number) =>
+  plain(String(html ?? "")).replace(/\{([^{}]*\/[^{}]*)\}/g, (_, options) => {
+    const each = options.split("/");
+    return each[tier - 1] ?? each.at(-1);
+  });
+
+const amounts = (values: Any, tier: number, order: "range" | "damage") =>
+  list(values)
+    .map((v) => {
+      const n = atTier(v.val, tier);
+      if (order === "range") return `${v.type} ${n}`;
+      return /variable/i.test(v.type) ? `${n} damage` : `${n} ${v.type}`;
+    })
+    .join(", ");
+
+function tagNames(tags: Any, tier: number): string[] {
+  return list(tags).flatMap((t) => {
+    const known = t.data ?? find(tagData, t.id);
+    // Tags such as "NPC System" only help COMP/CON sort things.
+    if (/npc_|pilot_weapon|personal_armor/.test(t.id)) return [];
+    const name = known?.name ?? nameFromId(t.id);
+    return [plain(name.replace("{VAL}", String(atTier(t.val, tier) ?? "")))];
+  });
+}
+
+function rulesText(data: Any, tier: number): string {
+  const parts: string[] = [];
+  const add = (label: string, html: Any) => {
+    const text = clean(html, tier);
+    if (text && !parts.some((p) => p.includes(text)))
+      parts.push(label ? `${label}: ${text}` : text);
+  };
+  add("", data.effect);
+  add("On attack", data.on_attack);
+  add("On hit", data.on_hit);
+  add("On crit", data.on_crit);
+  add("Trigger", data.trigger);
+  for (const a of list(data.actions))
+    add(
+      [a.name === data.name ? "" : a.name, a.activation && `(${a.activation})`]
+        .filter(Boolean)
+        .join(" "),
+      [a.trigger && `Trigger: ${a.trigger}`, a.detail]
+        .filter(Boolean)
+        .join("\n"),
+    );
+  for (const d of list(data.deployables)) {
+    const stats = [
+      d.size && `Size ${d.size}`,
+      d.hp && `HP ${atTier(d.hp, tier)}`,
+      d.evasion && `Evasion ${d.evasion}`,
+      d.armor && `Armor ${d.armor}`,
+    ].filter(Boolean);
+    add(d.name, [stats.join(", "), d.detail].filter(Boolean).join("\n"));
+  }
+  if (parts.length === 0) add("", data.description);
+  return parts.join("\n");
+}
+
+/** The most a value can be: 3, or 8 for "1d6+2", which is rolled and typed in. */
+const most = (value: Any): number => {
+  const dice = String(value).match(/^(\d+)d(\d+)(?:\+(\d+))?$/);
+  return dice
+    ? Number(dice[1]) * Number(dice[2]) + Number(dice[3] ?? 0)
+    : Number(value) || 1;
+};
+
+/** One weapon, system, NPC feature or piece of pilot gear. */
+function toItem(ref: Any, library: Any, tier = 1): Item {
+  const data = ref.data ?? find(library, ref.id);
+  const id = String(ref.instanceId ?? ref.id).slice(0, 8);
+  const base = { id, name: ref.flavorName || data?.name || nameFromId(ref.id) };
+  if (!data) return { ...base, tags: [], text: UNKNOWN };
+
+  const profiles = list(data.profiles);
+  const describe = (p: Any) =>
+    [
+      amounts(p.range, tier, "range"),
+      amounts(p.damage, tier, "damage"),
+      p.attack_bonus !== undefined && `Attack +${atTier(p.attack_bonus, tier)}`,
+      p.accuracy !== undefined &&
+        atTier(p.accuracy, tier) > 0 &&
+        `+${atTier(p.accuracy, tier)} accuracy`,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  const tags = [data, ...profiles].flatMap((p) => list(p.tags));
+  const limited = tags.find((t) => t.id === "tg_limited");
+  const recharge = tags.find((t) => t.id === "tg_recharge");
+  const mod = ref.mod && (ref.mod.data ?? find(modData, ref.mod.id));
+  const text = [
+    rulesText(data, tier),
+    ...profiles.map(
+      (p) =>
+        `${p.name}: ${[describe(p), rulesText({ ...p, description: "" }, tier)].filter(Boolean).join("\n")}`,
+    ),
+    mod && `Mod, ${mod.name}: ${rulesText(mod, tier)}`,
+  ].filter(Boolean);
+
+  return {
+    ...base,
+    kind: [data.mount, data.type].filter(Boolean).join(" ") || undefined,
+    stats:
+      describe(data) || (profiles[0] && describe(profiles[0])) || undefined,
+    tags: [...new Set(tagNames(tags, tier))],
+    text: text.join("\n"),
+    uses: limited ? most(atTier(limited.val, tier)) : undefined,
+    on: recharge ? Number(atTier(recharge.val, tier)) || 6 : undefined,
+    reload: recharge
+      ? "recharge"
+      : tags.some((t) => /^tg_loading/.test(t.id))
+        ? "loading"
+        : undefined,
+  };
+}
+
+function toMounts(loadout: Any): SheetData["mounts"] {
+  const named: [string, Any][] = [
+    ...list(loadout?.mounts).map((m): [string, Any] => [m.mount_type, m]),
+    ["Improved armament", loadout?.improved_armament],
+    ["Integrated weapon", loadout?.integratedWeapon],
+    ["Superheavy mount", loadout?.superheavy_mounting],
+    ...list(loadout?.integratedMounts).map((m): [string, Any] => [
+      "Integrated",
+      m,
+    ]),
+  ];
+  return named.flatMap(([name, mount]) => {
+    const weapons = [
+      ...list(mount?.slots),
+      ...list(mount?.extra),
+      mount?.weapon ? mount : undefined,
+    ]
+      .map((slot) => slot?.weapon)
+      .filter((w) => w?.id);
+    if (weapons.length === 0) return [];
+    return [{ name, items: weapons.map((w) => toItem(w, weaponData)) }];
+  });
+}
+
+function toPilot(pilot: Any, grit: number): PilotSheet {
+  const loadout = list(pilot.loadouts ?? pilot.loadout)[0];
+  const refs = [
+    ...list(loadout?.armor),
+    ...list(loadout?.weapons),
+    ...list(loadout?.gear),
+  ].filter((g) => g?.id);
+  const bonuses = refs.flatMap((g) =>
+    list((g.data ?? find(gearData, g.id))?.bonuses),
+  );
+  // Armor replaces some base values and adds to others.
+  const stat = (id: string, start: number) => {
+    const mine = bonuses.filter((b) => b.id === id);
+    const base = mine.find((b) => b.replace);
+    return mine
+      .filter((b) => !b.replace)
+      .reduce((n, b) => n + Number(b.val), base ? Number(base.val) : start);
+  };
+  return {
+    name: pilot.name || "",
+    player: pilot.player_name || "",
+    background: nameFromBackground(pilot.background),
+    level: Number(pilot.level) || 0,
+    grit,
+    hp: stat("pilot_hp", 6 + grit),
+    armor: stat("pilot_armor", 0),
+    evasion: stat("pilot_evasion", 10),
+    edef: stat("pilot_edef", 10),
+    speed: stat("pilot_speed", 4),
+    skills: list(pilot.skills).map((s) => {
+      const data = s.data ?? find(skillData, s.id);
+      return {
+        name: data?.name ?? s.custom_name ?? nameFromId(s.id),
+        bonus: (Number(s.rank) || 1) * 2,
+        text: plain(data?.detail || data?.description || s.custom_detail || ""),
+      };
+    }),
+    talents: list(pilot.talents).map((t) => {
+      const data = t.data ?? find(talentData, t.id);
+      const rank = Number(t.rank) || 1;
+      return {
+        name: data?.name ?? nameFromId(t.id),
+        rank,
+        ranks: data
+          ? list(data.ranks)
+              .slice(0, rank)
+              .map((r) => ({ name: r.name, text: plain(r.description ?? "") }))
+          : [{ name: "", text: UNKNOWN }],
+      };
+    }),
+    gear: refs.map((g) => toItem(g, gearData)),
+  };
+}
+
+const nameFromBackground = (b: Any): string => {
+  const text = typeof b === "string" ? b : (b?.data?.name ?? b?.name ?? "");
+  return /^pbg_/.test(text) ? nameFromId(text) : text;
+};
+
+const entry = (x: Any, tier = 1): Entry => ({
+  name: x.name ?? "",
+  text: rulesText({ effect: x.description, actions: x.actions }, tier),
+});
+
+/** Everything on the sheet that does not change during play. */
+export function pilotSheet({
+  pilot,
+  loadout,
+  frame,
+  systems,
+  coreBonuses,
+  grit,
+}: {
+  pilot: Any;
+  loadout: Any;
+  frame: Any;
+  systems: Any;
+  coreBonuses: Any[];
+  grit: number;
+}): SheetData {
+  const core = frame?.core_system;
+  return {
+    pilot: toPilot(pilot, grit),
+    mounts: toMounts(loadout),
+    systems: [
+      ...list(loadout?.systems),
+      ...list(loadout?.integratedSystems),
+    ].map((s) => toItem(s, systems)),
+    traits: list(frame?.traits).map((t) => entry(t)),
+    core: core && {
+      name: core.name,
+      passive: rulesText(
+        {
+          effect: [core.passive_name, core.passive_effect]
+            .filter(Boolean)
+            .join(": "),
+          actions: core.passive_actions,
+        },
+        1,
+      ),
+      activeName: core.active_name ?? "",
+      activation: core.activation ?? "",
+      active: rulesText(
+        { effect: core.active_effect, actions: core.active_actions },
+        1,
+      ),
+    },
+    bonuses: coreBonuses.map((b) => ({
+      name: b.name ?? "",
+      text: plain(b.effect ?? b.description ?? ""),
+    })),
+    features: [],
+  };
+}
+
+export const npcSheet = (features: Any[], tier: number): SheetData => ({
+  mounts: [],
+  systems: [],
+  traits: [],
+  bonuses: [],
+  features: features
+    .map((f) => ({ ...f, id: f.id ?? f.data?.id }))
+    .filter((f) => f.id)
+    .map((f) => toItem(f, [], tier)),
+});
+
+export const readReserves = (raw: Any): Reserve[] =>
+  list(raw).map((r, i) => {
+    const data = r.data ?? find(RESERVES, r.id);
+    return {
+      id: `r${i}`,
+      name: r.resource_name || r.name || data?.name || nameFromId(r.id ?? ""),
+      note: shorten(
+        plain(
+          r.resource_note ||
+            r.note ||
+            data?.note ||
+            data?.description ||
+            r.description ||
+            "",
+        ),
+      ),
+      used: !!r.used,
+    };
+  });

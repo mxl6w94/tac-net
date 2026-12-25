@@ -1,4 +1,6 @@
 import { createContext, useContext } from "react";
+import type { SheetData } from "./lancer/sheetTypes";
+import type { Entry } from "./roster";
 import { endRound, isActive, reopenRound } from "./lancer/rules";
 import { Clock } from "./lancer/timers";
 import { Unit } from "./lancer/unit";
@@ -18,7 +20,13 @@ export interface Combat {
 export interface Store {
   role: "GM" | "PLAYER";
   dark: boolean;
+  /** A scene is open. */
+  scene: boolean;
   tokens: Token[];
+  /** Roster pilots with no token here. They can be updated like tokens. */
+  bench: Token[];
+  /** By Unit.sheet. */
+  sheets: Record<string, SheetData>;
   selection: string[];
   combat: Combat;
   /** This player chose to see NPC stats. */
@@ -28,6 +36,8 @@ export interface Store {
     ids: string[],
     fn: (unit: Unit | undefined, index: number) => Unit | undefined,
   ): Promise<void>;
+  place(ids: string[], entry: Entry): Promise<void>;
+  saveToRoster(unit: Unit): void;
   setCombat(combat: Combat): Promise<void>;
   select(id: string): Promise<void>;
   setShowNpcs(show: boolean): void;

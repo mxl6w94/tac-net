@@ -7,8 +7,7 @@ import {
   isDestroyed,
   isMeltingDown,
 } from "../lancer/rules";
-import { Unit } from "../lancer/unit";
-import { addToRoster, removeFromRoster, useRoster } from "../roster";
+import { addToRoster, Entry, removeFromRoster, useRoster } from "../roster";
 import {
   activeToken,
   canSee,
@@ -32,6 +31,19 @@ export function Panel() {
     (t) => !hasActed(t.unit!) && !isDestroyed(t.unit!),
   ).length;
   const going = activeToken(store);
+  if (!store.scene)
+    return (
+      <div className="stack">
+        <p className="muted">
+          Open a scene to use Tac-Net on the map. Pilot sheets work without one.
+        </p>
+        {store.openSheet && store.bench.length > 0 && (
+          <button onClick={() => store.openSheet!()}>Character sheets</button>
+        )}
+        <Roster />
+        <small>Tac-Net {VERSION}</small>
+      </div>
+    );
   return (
     <div className="stack">
       <header>
@@ -73,7 +85,7 @@ export function Panel() {
           {canSee(store, going) && <TurnButton token={going} />}
         </div>
       )}
-      {store.openSheet && units.length > 0 && (
+      {store.openSheet && units.length + store.bench.length > 0 && (
         <button onClick={() => store.openSheet!()}>Character sheets</button>
       )}
       <Side
@@ -159,14 +171,14 @@ function Roster() {
 
   const load = async (e: ChangeEvent<HTMLInputElement>) => {
     const input = e.target;
-    const found: Unit[] = [];
+    const found: Omit<Entry, "id">[] = [];
     const notes: string[] = [];
     for (const file of input.files ?? []) {
       try {
-        const { units, warnings } = importCompcon(
+        const { units, sheets, warnings } = importCompcon(
           JSON.parse(await file.text()),
         );
-        found.push(...units);
+        found.push(...units.map((unit, i) => ({ unit, sheet: sheets[i] })));
         notes.push(...warnings);
       } catch (error) {
         const reason =
@@ -183,13 +195,6 @@ function Roster() {
     input.value = "";
   };
 
-  const place = (unit: Unit) =>
-    store.update(store.selection, (_, i) =>
-      store.selection.length > 1
-        ? { ...unit, name: `${unit.name} ${i + 1}` }
-        : unit,
-    );
-
   return (
     <section>
       <h2>Roster</h2>
@@ -202,33 +207,45 @@ function Roster() {
           {m}
         </p>
       ))}
-      {roster.map(({ id, unit }) => (
-        <div key={id} className="unit">
-          <div className="unit-name">
-            <span>{unit.name}</span>
-            <small>
-              {unit.detail} · HP {unit.hp}/{unit.hpMax}
-            </small>
+      {roster.some((e) => !e.sheet) && (
+        <p className="muted">
+          Units marked * were imported before weapons and talents were added.
+          Import their files again to get those.
+        </p>
+      )}
+      {roster.map((entry) => {
+        const { id, unit } = entry;
+        return (
+          <div key={id} className="unit">
+            <div className="unit-name">
+              <span>
+                {unit.name}
+                {!entry.sheet && " *"}
+              </span>
+              <small>
+                {unit.detail} · HP {unit.hp}/{unit.hpMax}
+              </small>
+            </div>
+            <button
+              disabled={store.selection.length === 0}
+              title={
+                store.selection.length === 0
+                  ? "Select a token first"
+                  : "Put these stats on the selected token"
+              }
+              onClick={() => store.place(store.selection, entry)}
+            >
+              Place
+            </button>
+            <button
+              aria-label={`Remove ${unit.name} from roster`}
+              onClick={() => removeFromRoster(id)}
+            >
+              ×
+            </button>
           </div>
-          <button
-            disabled={store.selection.length === 0}
-            title={
-              store.selection.length === 0
-                ? "Select a token first"
-                : "Put these stats on the selected token"
-            }
-            onClick={() => place(unit)}
-          >
-            Place
-          </button>
-          <button
-            aria-label={`Remove ${unit.name} from roster`}
-            onClick={() => removeFromRoster(id)}
-          >
-            ×
-          </button>
-        </div>
-      ))}
+        );
+      })}
     </section>
   );
 }
