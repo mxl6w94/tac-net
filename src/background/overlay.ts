@@ -179,7 +179,10 @@ export function buildOverlay(
   };
   // Tags, from the top down. Most urgent first.
   const tagH = 18 * s;
-  let top = box.center.y - box.height / 2 + 2 * s;
+  // Art for bigger mechs often leaves the top of a tall image empty, so start
+  // no higher than the token is wide.
+  let top =
+    box.center.y + box.height / 2 - Math.min(box.height, box.width) + 2 * s;
   const tag = (label: string, color: string) => {
     strip(left, top, width, tagH, color, 1, 0.9);
     text(label, left, top, width, tagH, 13 * s);
