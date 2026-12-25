@@ -9,6 +9,7 @@ import {
   hasActed,
   isActive,
   reopenRound,
+  resetUnit,
   calculateDamage,
   finishCheck,
   isMeltingDown,
@@ -19,7 +20,7 @@ import {
 } from "./rules";
 import { Clock, isExpired, setTimer, timeLeft } from "./timers";
 import { byUrgency, CORE_EFFECTS, searchEffects } from "./effects";
-import { blankUnit, MAX_HISTORY, readUnit, undo, Unit } from "./unit";
+import { blankUnit, MAX_HISTORY, readUnit, undo, Unit, withBase } from "./unit";
 
 const pc = (p: Partial<Unit> = {}): Unit => ({
   ...blankUnit(),
@@ -358,5 +359,25 @@ describe("timers", () => {
   it("undoing an older change does not give time back", () => {
     const u = applyDamage(addEffect(pc(), "Slowed", { turns: 3 }), hit(3));
     expect(left(undo(turn(u)))).toEqual([2]);
+  });
+});
+
+describe("reset", () => {
+  it("restores imported stats and refills everything, and can be undone", () => {
+    const fresh = withBase(pc({ repairsMax: 5, repairs: 5 }));
+    let u = applyDamage(fresh, hit(20));
+    u = { ...u, hpMax: 99, armor: 4, repairs: 1 };
+    u = addEffect(u, "Prone");
+    const done = resetUnit(u);
+    expect(done).toMatchObject({
+      hp: fresh.hpMax,
+      hpMax: fresh.hpMax,
+      armor: fresh.armor,
+      structure: fresh.structureMax,
+      repairs: 5,
+      effects: [],
+      checks: [],
+    });
+    expect(undo(done)).toMatchObject({ hpMax: 99, armor: 4, repairs: 1 });
   });
 });

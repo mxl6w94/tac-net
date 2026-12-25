@@ -12,6 +12,7 @@ import {
   isDestroyed,
   isMeltingDown,
   loseOne,
+  resetUnit,
   readCheck,
 } from "../lancer/rules";
 import {
@@ -25,7 +26,6 @@ import {
   Unit,
 } from "../lancer/unit";
 import { addToRoster, useRoster } from "../roster";
-import { saveShowNpcs } from "../settings";
 import { canSee, canSeeStats, Token, useStore } from "../store";
 import { EffectList, EffectPicker, ExpiredEffects } from "./Effects";
 import { NumberInput } from "./NumberInput";
@@ -90,6 +90,7 @@ function Assign({ tokenId }: { tokenId: string }) {
 
 /** What a player gets for an NPC: effects and turns, but no stats. */
 function NpcBasics({ token, unit, edit }: Props & { token: Token }) {
+  const store = useStore();
   return (
     <div className="stack">
       <header>
@@ -97,7 +98,7 @@ function NpcBasics({ token, unit, edit }: Props & { token: Token }) {
           <strong>{unit.name}</strong>
           <small>NPC stats are hidden</small>
         </div>
-        <button onClick={() => saveShowNpcs(true)}>Show stats</button>
+        <button onClick={() => store.setShowNpcs(true)}>Show stats</button>
       </header>
       {isDestroyed(unit) && <div className="alert">Destroyed</div>}
       <ExpiredEffects unit={unit} edit={edit} />
@@ -111,13 +112,20 @@ function NpcBasics({ token, unit, edit }: Props & { token: Token }) {
   );
 }
 
-function UnitEditor({
+export function UnitEditor({
   token,
   unit,
   edit,
   isGm,
   remove,
-}: Props & { token: Token; isGm: boolean; remove: () => void }) {
+  inSheet,
+}: Props & {
+  token: Token;
+  isGm: boolean;
+  remove: () => void;
+  inSheet?: boolean;
+}) {
+  const store = useStore();
   const [tab, setTab] = useState<"Damage" | "Effects" | "Stats">("Damage");
   const last = unit.history.at(-1);
   return (
@@ -186,6 +194,11 @@ function UnitEditor({
       {unit.burn > 0 && <BurnRow unit={unit} edit={edit} />}
 
       <TurnButton token={token} wide />
+      {!inSheet && store.openSheet && (
+        <button onClick={() => store.openSheet!(token.id)}>
+          Open character sheet
+        </button>
+      )}
 
       <nav>
         {(["Damage", "Effects", "Stats"] as const).map((t) => (
@@ -197,6 +210,37 @@ function UnitEditor({
       {tab === "Damage" && <DamageTab unit={unit} edit={edit} />}
       {tab === "Effects" && <EffectsTab unit={unit} edit={edit} />}
       {tab === "Stats" && <StatsTab unit={unit} edit={edit} remove={remove} />}
+      <ResetButton edit={edit} />
+    </div>
+  );
+}
+
+function ResetButton({ edit }: { edit: Edit }) {
+  const [asking, setAsking] = useState(false);
+  if (!asking)
+    return (
+      <button className="reset" onClick={() => setAsking(true)}>
+        Reset to imported stats
+      </button>
+    );
+  return (
+    <div className="card reset" role="alertdialog" aria-label="Confirm reset">
+      <span>
+        Are you sure? This refills HP, structure, stress and repairs, clears
+        heat and effects, and undoes stats changed by hand.
+      </span>
+      <div className="buttons">
+        <button
+          className="danger"
+          onClick={() => {
+            edit(resetUnit);
+            setAsking(false);
+          }}
+        >
+          Yes, reset
+        </button>
+        <button onClick={() => setAsking(false)}>Cancel</button>
+      </div>
     </div>
   );
 }

@@ -1,4 +1,3 @@
-import OBR from "@owlbear-rodeo/sdk";
 import { ChangeEvent, Fragment, useState } from "react";
 import { importCompcon } from "../lancer/importer";
 import {
@@ -10,7 +9,6 @@ import {
 } from "../lancer/rules";
 import { Unit } from "../lancer/unit";
 import { addToRoster, removeFromRoster, useRoster } from "../roster";
-import { saveShowNpcs } from "../settings";
 import {
   activeToken,
   canSee,
@@ -21,6 +19,7 @@ import {
   Token,
   useStore,
 } from "../store";
+import { VERSION } from "../version";
 import { EffectPicker, ExpiredEffects } from "./Effects";
 import { NumberInput } from "./NumberInput";
 import { TurnButton } from "./TurnButton";
@@ -74,6 +73,9 @@ export function Panel() {
           {canSee(store, going) && <TurnButton token={going} />}
         </div>
       )}
+      {store.openSheet && units.length > 0 && (
+        <button onClick={() => store.openSheet!()}>Character sheets</button>
+      )}
       <Side
         title="Players"
         tokens={units.filter((t) => t.unit!.kind === "pc")}
@@ -88,30 +90,14 @@ export function Panel() {
       {!isGm && (
         <button
           aria-pressed={store.showNpcs}
-          onClick={() => saveShowNpcs(!store.showNpcs)}
+          onClick={() => store.setShowNpcs(!store.showNpcs)}
         >
           {store.showNpcs ? "NPC stats shown" : "Show NPC stats"}
         </button>
       )}
       <GroupEffects units={units} />
       <Roster />
-      {isGm && (
-        <button
-          onClick={() => {
-            OBR.popover.open({
-              id: "com.tac-net/lab",
-              url: `${import.meta.env.BASE_URL}lab.html`,
-              width: 380,
-              height: 460,
-              anchorReference: "POSITION",
-              anchorPosition: { left: 480, top: 90 },
-              disableClickAway: true,
-            });
-          }}
-        >
-          Window and storage test
-        </button>
-      )}
+      <small>Tac-Net {VERSION}</small>
     </div>
   );
 }

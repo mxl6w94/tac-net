@@ -296,18 +296,28 @@ export function editEffect(
   });
 }
 
-export function fullRepair(unit: Unit): Unit {
-  return change(unit, "Full repair", {
-    hp: unit.hpMax,
-    heat: 0,
-    structure: unit.structureMax,
-    stress: unit.stressMax,
-    overshield: 0,
-    burn: 0,
-    effects: [],
-    checks: [],
+const repaired = (u: Unit): Partial<Unit> => ({
+  hp: u.hpMax,
+  heat: 0,
+  structure: u.structureMax,
+  stress: u.stressMax,
+  repairs: u.repairsMax,
+  overshield: 0,
+  burn: 0,
+  effects: [],
+  checks: [],
+});
+
+export const fullRepair = (unit: Unit): Unit =>
+  change(unit, "Full repair", repaired(unit));
+
+/** Back to how it was imported, including numbers changed by hand. */
+export const resetUnit = (unit: Unit): Unit =>
+  change(unit, "Reset", {
+    ...unit.base,
+    ...repaired({ ...unit, ...unit.base }),
+    resist: [],
   });
-}
 
 /** Lower structure or stress by one by hand, and queue the check that goes with it. */
 export function loseOne(unit: Unit, key: "structure" | "stress"): Unit {

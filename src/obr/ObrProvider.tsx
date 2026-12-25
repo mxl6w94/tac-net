@@ -1,32 +1,15 @@
-import OBR, { Item, Metadata } from "@owlbear-rodeo/sdk";
+import OBR from "@owlbear-rodeo/sdk";
 import { ReactNode, useEffect, useMemo, useState } from "react";
-import { readUnit } from "../lancer/unit";
-import { useShowNpcs } from "../settings";
+import { saveShowNpcs, useShowNpcs } from "../settings";
 import { Combat, Store, StoreContext, Token } from "../store";
-import { COMBAT_KEY, UNIT_KEY } from "./keys";
-
-const isToken = (item: Item) =>
-  item.type === "IMAGE" &&
-  (item.layer === "CHARACTER" || item.layer === "MOUNT");
-
-const toTokens = (items: Item[]): Token[] =>
-  items.filter(isToken).map((i) => ({
-    id: i.id,
-    name: i.name,
-    visible: i.visible,
-    unit: readUnit(i.metadata[UNIT_KEY]),
-  }));
-
-const toCombat = (m: Metadata): Combat => {
-  const raw = m[COMBAT_KEY] as Combat | undefined;
-  return typeof raw?.round === "number" ? raw : { round: 1 };
-};
-
-const fail = (e: unknown) => {
-  console.error("Tac-Net", e);
-  const message = e instanceof Error ? e.message : JSON.stringify(e);
-  OBR.notification.show(`Tac-Net could not save: ${message}`, "ERROR");
-};
+import {
+  saveCombat,
+  selectToken,
+  toCombat,
+  toTokens,
+  updateUnits,
+} from "./scene";
+import { openSheet } from "./sheetWindow";
 
 export function ObrProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
@@ -80,36 +63,11 @@ export function ObrProvider({ children }: { children: ReactNode }) {
       selection,
       combat,
       showNpcs,
-      async update(ids, fn) {
-        if (ids.length === 0) return;
-        try {
-          await OBR.scene.items.updateItems(
-            (item) => ids.includes(item.id),
-            (drafts) => {
-              for (const draft of drafts) {
-                const raw = draft.metadata[UNIT_KEY];
-                // Copy out of the draft so nothing keeps a reference to it.
-                const unit = raw
-                  ? readUnit(JSON.parse(JSON.stringify(raw)))
-                  : undefined;
-                const next = fn(unit, ids.indexOf(draft.id));
-                // JSON drops undefined fields, which saved data should not contain.
-                if (next)
-                  draft.metadata[UNIT_KEY] = JSON.parse(JSON.stringify(next));
-                else delete draft.metadata[UNIT_KEY];
-              }
-            },
-          );
-        } catch (e) {
-          fail(e);
-        }
-      },
-      async setCombat(next) {
-        await OBR.scene.setMetadata({ [COMBAT_KEY]: next }).catch(fail);
-      },
-      async select(id) {
-        await OBR.player.select([id]).catch(fail);
-      },
+      update: updateUnits,
+      setCombat: saveCombat,
+      select: selectToken,
+      setShowNpcs: saveShowNpcs,
+      openSheet: (id) => void openSheet(id).catch(console.error),
     }),
     [role, dark, tokens, selection, combat, showNpcs],
   );

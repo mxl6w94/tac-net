@@ -4,10 +4,11 @@ import { useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { buildOverlay } from "./background/overlay";
 import { blankUnit, Unit } from "./lancer/unit";
-import { useShowNpcs } from "./settings";
+import { saveShowNpcs, useShowNpcs } from "./settings";
 import { Combat, makeClock, Store, StoreContext, Token } from "./store";
 import "./ui/app.css";
 import { Panel } from "./ui/Panel";
+import { Sheet } from "./ui/Sheet";
 import { UnitMenu } from "./ui/UnitMenu";
 
 // Item builders need a player ID, which only exists inside Owlbear.
@@ -120,6 +121,7 @@ function Demo() {
   const [role, setRole] = useState<Store["role"]>("GM");
   const [dark, setDark] = useState(true);
   const showNpcs = useShowNpcs();
+  const [sheet, setSheet] = useState<string>();
   const store = useMemo<Store>(
     () => ({
       role,
@@ -142,6 +144,8 @@ function Demo() {
       async select(id) {
         setSelection([id]);
       },
+      setShowNpcs: saveShowNpcs,
+      openSheet: (id) => setSheet(id ?? "a"),
     }),
     [role, dark, tokens, selection, combat, showNpcs],
   );
@@ -228,6 +232,14 @@ function Demo() {
             {node}
           </div>
         ))}
+        {sheet && (
+          <div
+            className={dark ? "app dark" : "app"}
+            style={{ ...frame, ...bg, width: 760 }}
+          >
+            <Sheet unitId={sheet} onPick={setSheet} />
+          </div>
+        )}
       </div>
     </StoreContext.Provider>
   );

@@ -29,7 +29,7 @@ export default defineConfig(({ command, isPreview }) => ({
         menu: page("menu.html"),
         panel: page("panel.html"),
         demo: page("demo.html"),
-        lab: page("lab.html"),
+        sheet: page("sheet.html"),
       },
     },
   },

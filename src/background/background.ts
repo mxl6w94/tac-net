@@ -2,6 +2,7 @@ import OBR, { Image, isImage, Item } from "@owlbear-rodeo/sdk";
 import { readUnit, Unit } from "../lancer/unit";
 import { timeLeft } from "../lancer/timers";
 import { COMBAT_KEY, UNIT_KEY } from "../obr/keys";
+import { servePopouts } from "../obr/popout";
 import { loadShowNpcs, onSettingsChange } from "../settings";
 import { Combat, makeClock } from "../store";
 import { getImageCenter } from "./mathHelpers";
@@ -111,17 +112,8 @@ async function redrawAll() {
   requestDraw(await OBR.scene.items.getItems());
 }
 
-// Temporary: answers the pop-out window of the test page (lab.tsx).
-window.addEventListener("message", async (e) => {
-  if (e.origin !== location.origin || e.data !== "tac-net-lab") return;
-  const items = await OBR.scene.items.getItems();
-  (e.source as Window).postMessage(
-    { units: items.filter((i) => i.metadata[UNIT_KEY]).length },
-    e.origin,
-  );
-});
-
 OBR.onReady(async () => {
+  servePopouts();
   const every = [
     { key: "layer", value: "CHARACTER", coordinator: "||" as const },
     { key: "layer", value: "MOUNT" },

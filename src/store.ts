@@ -8,6 +8,8 @@ export interface Token {
   name: string;
   /** False when the GM has hidden the token itself in Owlbear. */
   visible: boolean;
+  /** Link to the token's own picture. */
+  image?: string;
   unit?: Unit;
 }
 export interface Combat {
@@ -28,6 +30,9 @@ export interface Store {
   ): Promise<void>;
   setCombat(combat: Combat): Promise<void>;
   select(id: string): Promise<void>;
+  setShowNpcs(show: boolean): void;
+  /** Missing where a sheet cannot be opened, such as in the sheet itself. */
+  openSheet?(id?: string): void;
 }
 
 export const StoreContext = createContext<Store | null>(null);

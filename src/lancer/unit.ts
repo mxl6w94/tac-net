@@ -32,6 +32,8 @@ export interface UnitState {
   armor: number;
   overshield: number;
   burn: number;
+  repairs: number;
+  repairsMax: number;
   effects: Effect[];
   resist: DamageType[];
   checks: Check[];
@@ -52,6 +54,19 @@ export interface Unit extends UnitState {
   speed: number;
   save: number;
   sensors: number;
+  hull: number;
+  agi: number;
+  sys: number;
+  eng: number;
+  techAttack: number;
+  /** Extra uses for Limited gear. */
+  limited: number;
+  size: number;
+  /** Links to the mech's and pilot's pictures. */
+  portrait?: string;
+  pilotPortrait?: string;
+  /** Maximums and stats as imported, for "Reset". */
+  base?: Partial<Record<NumberKey, number>>;
   hidden: boolean;
   /** Turn counts just before the last "Next round", for "Back". */
   lastRound?: { acted: number; started: number; ended: number };
@@ -73,6 +88,8 @@ export const NUMBER_KEYS = [
   "armor",
   "overshield",
   "burn",
+  "repairs",
+  "repairsMax",
   "activations",
   "evasion",
   "edef",
@@ -98,6 +115,8 @@ export function blankUnit(): Unit {
     armor: 0,
     overshield: 0,
     burn: 0,
+    repairs: 0,
+    repairsMax: 0,
     effects: [],
     resist: [],
     checks: [],
@@ -110,6 +129,13 @@ export function blankUnit(): Unit {
     speed: 4,
     save: 10,
     sensors: 10,
+    hull: 0,
+    agi: 0,
+    sys: 0,
+    eng: 0,
+    techAttack: 0,
+    limited: 0,
+    size: 1,
     hidden: false,
     history: [],
   };
@@ -128,11 +154,33 @@ export function snapshot(u: Unit): UnitState {
     armor: u.armor,
     overshield: u.overshield,
     burn: u.burn,
+    repairs: u.repairs,
+    repairsMax: u.repairsMax,
     effects: u.effects.map((e) => ({ ...e })),
     resist: [...u.resist],
     checks: u.checks.map((c) => ({ ...c })),
   };
 }
+
+/** The numbers "Reset" goes back to. What is left (HP, heat...) is refilled instead. */
+const BASE_KEYS = [
+  "hpMax",
+  "heatMax",
+  "structureMax",
+  "stressMax",
+  "repairsMax",
+  "armor",
+  "activations",
+  "evasion",
+  "edef",
+  "speed",
+  "save",
+  "sensors",
+] as const satisfies NumberKey[];
+export const withBase = (u: Unit): Unit => ({
+  ...u,
+  base: Object.fromEntries(BASE_KEYS.map((k) => [k, u[k]])),
+});
 
 /** Apply a change and remember the previous state so it can be undone. */
 export function change(u: Unit, label: string, patch: Partial<Unit>): Unit {

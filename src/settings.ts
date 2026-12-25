@@ -31,3 +31,44 @@ export function useShowNpcs() {
   useEffect(() => onSettingsChange(() => setShow(loadShowNpcs())), []);
   return show;
 }
+
+/** The character sheet window. */
+export interface WindowSettings {
+  dock: "left" | "center" | "right";
+  scale: number;
+  width: number;
+  height: number;
+  unitId?: string;
+}
+const WINDOW_KEY = "tac-net/window";
+const WINDOW_DEFAULTS: WindowSettings = {
+  dock: "left",
+  scale: 1.25,
+  width: 480,
+  height: 680,
+};
+
+export function loadWindow(): WindowSettings {
+  try {
+    return {
+      ...WINDOW_DEFAULTS,
+      ...JSON.parse(localStorage.getItem(WINDOW_KEY) ?? "{}"),
+    };
+  } catch {
+    return WINDOW_DEFAULTS;
+  }
+}
+
+export function saveWindow(patch: Partial<WindowSettings>) {
+  localStorage.setItem(
+    WINDOW_KEY,
+    JSON.stringify({ ...loadWindow(), ...patch }),
+  );
+  window.dispatchEvent(new Event("tac-net-settings"));
+}
+
+export function useWindow() {
+  const [settings, setSettings] = useState(loadWindow);
+  useEffect(() => onSettingsChange(() => setSettings(loadWindow())), []);
+  return settings;
+}

@@ -3,7 +3,7 @@
 import frames from "@massif/lancer-data/lib/frames.json";
 import systems from "@massif/lancer-data/lib/systems.json";
 import coreBonuses from "@massif/lancer-data/lib/core_bonuses.json";
-import { blankUnit, Unit } from "./unit";
+import { blankUnit, Unit, withBase } from "./unit";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Any = any;
@@ -26,6 +26,23 @@ const num = (...values: Any[]): number => {
   }
   return 0;
 };
+
+/** The first usable picture. Files without one hold a blank or a placeholder. */
+const picture = (...links: Any[]): string | undefined =>
+  links.find(
+    (l) =>
+      typeof l === "string" &&
+      l.startsWith("https://") &&
+      !l.endsWith("/nodata.png"),
+  );
+const uploaded = (o: Any) =>
+  picture(
+    o?.img?.cloud_portrait,
+    o?.img?.portrait,
+    o?.cloud_portrait,
+    o?.portrait,
+    o?.img?.avatar?.image?.src,
+  );
 
 function bonusTotal(sources: Any[], id: string): number {
   return sources
@@ -76,13 +93,15 @@ function mechToUnit(pilot: Any, mech: Any, warnings: string[]): Unit {
     (frameId === "mf_emperor" ? 0 : grit) +
     hull * 2 +
     bonusTotal(items, "hp");
+  const repairsMax =
+    num(s.repcap) + Math.floor(hull / 2) + bonusTotal(items, "repcap");
   const structureMax = num(s.structure, 4);
   const stressMax = num(s.stress, 4);
 
   // v3 leaves mech.stats at zero until the mech is used in play.
   const live = num(mech.stats?.max?.hp) > 0 ? mech.stats.current : undefined;
 
-  return {
+  return withBase({
     ...blankUnit(),
     name: pilot.callsign || pilot.name || "Pilot",
     detail: [mech.name, frame?.name].filter(Boolean).join(" / "),
@@ -103,7 +122,18 @@ function mechToUnit(pilot: Any, mech: Any, warnings: string[]): Unit {
     speed: num(s.speed) + Math.floor(agi / 2) + bonusTotal(items, "speed"),
     save: num(s.save) + grit + bonusTotal(items, "save"),
     sensors: num(s.sensor_range) + bonusTotal(items, "sensor"),
-  };
+    repairsMax,
+    repairs: num(live?.repairCapacity, mech.current_repairs, repairsMax),
+    hull,
+    agi,
+    sys,
+    eng,
+    techAttack: num(s.tech_attack) + sys + bonusTotal(items, "tech_attack"),
+    limited: Math.floor(eng / 2) + bonusTotal(items, "limited_bonus"),
+    size: num(s.size, 1),
+    portrait: picture(uploaded(mech), frame?.image_url),
+    pilotPortrait: uploaded(pilot),
+  });
 }
 
 function npcToUnit(npc: Any, warnings: string[]): Unit {
@@ -132,7 +162,7 @@ function npcToUnit(npc: Any, warnings: string[]): Unit {
   const stress = withBonus("stress");
 
   // NPC files are templates, so every token starts fresh.
-  return {
+  return withBase({
     ...blankUnit(),
     name,
     detail,
@@ -151,7 +181,15 @@ function npcToUnit(npc: Any, warnings: string[]): Unit {
     speed: num(max.speed),
     save: num(max.saveTarget, max.save),
     sensors: num(max.sensorRange, max.sensor),
-  };
+    hull: num(max.hull),
+    agi: num(max.agi),
+    sys: num(max.sys),
+    eng: num(max.eng),
+    techAttack: num(max.techAttack) || num(max.sys),
+    limited: num(max.limitedBonus),
+    size: num(max.size, 1),
+    portrait: uploaded(npc),
+  });
 }
 
 /** Read a COMP/CON pilot (v2 or v3), NPC, or encounter export. */

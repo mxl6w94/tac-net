@@ -1,6 +1,6 @@
 {
   "name": "Tac-Net",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "manifest_version": 1,
   "description": "Lancer combat tracker: mech stats on tokens, damage, structure, heat and rounds",
   "icon": "/icon.svg",
