@@ -32,11 +32,37 @@ async function layout(): Promise<Popover> {
 
 export const closeSheet = () => OBR.popover.close(ID);
 
+const CHANNEL = "tac-net-sheet";
+
+/** Run in the sheet: answer when another Tac-Net frame asks if it is open. */
+export function answerWhenAsked() {
+  const channel = new BroadcastChannel(CHANNEL);
+  channel.onmessage = (e) => {
+    if (e.data === "open?") channel.postMessage("yes");
+  };
+  return () => channel.close();
+}
+
+/** Owlbear reports an error for a window that is not open, so ask the sheet itself. */
+const isOpen = () =>
+  new Promise<boolean>((resolve) => {
+    const channel = new BroadcastChannel(CHANNEL);
+    const done = (open: boolean) => {
+      clearTimeout(timer);
+      channel.close();
+      resolve(open);
+    };
+    const timer = setTimeout(() => done(false), 200);
+    channel.onmessage = (e) => {
+      if (e.data === "yes") done(true);
+    };
+    channel.postMessage("open?");
+  });
+
 /** Show a unit's sheet, opening the window if it is not open yet. */
 export async function openSheet(unitId?: string) {
   if (unitId) saveWindow({ unitId });
-  if ((await OBR.popover.getWidth(ID)) === undefined)
-    await OBR.popover.open(await layout());
+  if (!(await isOpen())) await OBR.popover.open(await layout());
 }
 
 /** Owlbear cannot move a window, so close it and open it in the new place. */

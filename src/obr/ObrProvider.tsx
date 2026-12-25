@@ -3,6 +3,7 @@ import { ReactNode, useEffect, useMemo, useState } from "react";
 import { saveShowNpcs, useShowNpcs } from "../settings";
 import { Combat, Store, StoreContext, Token } from "../store";
 import {
+  reportFailure,
   saveCombat,
   selectToken,
   toCombat,
@@ -67,7 +68,8 @@ export function ObrProvider({ children }: { children: ReactNode }) {
       setCombat: saveCombat,
       select: selectToken,
       setShowNpcs: saveShowNpcs,
-      openSheet: (id) => void openSheet(id).catch(console.error),
+      openSheet: (id) =>
+        void openSheet(id).catch((e) => reportFailure(e, "open the sheet")),
     }),
     [role, dark, tokens, selection, combat, showNpcs],
   );

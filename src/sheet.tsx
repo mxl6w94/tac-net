@@ -2,7 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ObrProvider } from "./obr/ObrProvider";
 import { PopoutProvider } from "./obr/PopoutProvider";
-import { closeSheet, moveSheet, popOut, resizeSheet } from "./obr/sheetWindow";
+import {
+  answerWhenAsked,
+  closeSheet,
+  moveSheet,
+  popOut,
+  resizeSheet,
+} from "./obr/sheetWindow";
 import { saveWindow, useWindow, WindowSettings } from "./settings";
 import "./ui/app.css";
 import { Sheet } from "./ui/Sheet";
@@ -30,6 +36,7 @@ function TextSize() {
 function Docked() {
   const { unitId, scale, dock } = useWindow();
   const leaving = useRef(false);
+  useEffect(answerWhenAsked, []);
   useEffect(() => {
     // The new window finds Owlbear through this one, so stay until it says hello.
     const onMessage = (e: MessageEvent) => {

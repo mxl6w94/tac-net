@@ -21,10 +21,10 @@ export const toCombat = (m: Metadata): Combat => {
   return typeof raw?.round === "number" ? raw : { round: 1 };
 };
 
-export function reportFailure(e: unknown) {
+export function reportFailure(e: unknown, action = "save") {
   console.error("Tac-Net", e);
   const message = e instanceof Error ? e.message : JSON.stringify(e);
-  OBR.notification.show(`Tac-Net could not save: ${message}`, "ERROR");
+  OBR.notification.show(`Tac-Net could not ${action}: ${message}`, "ERROR");
 }
 
 export async function updateUnits(
@@ -55,6 +55,8 @@ export async function updateUnits(
 }
 
 export const saveCombat = (combat: Combat) =>
-  OBR.scene.setMetadata({ [COMBAT_KEY]: combat }).catch(reportFailure);
+  OBR.scene
+    .setMetadata({ [COMBAT_KEY]: combat })
+    .catch((e) => reportFailure(e));
 export const selectToken = (id: string) =>
-  OBR.player.select([id]).catch(reportFailure);
+  OBR.player.select([id]).catch((e) => reportFailure(e));
