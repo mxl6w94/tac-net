@@ -223,7 +223,7 @@ function Roster() {
                 {!entry.sheet && " *"}
               </span>
               <small>
-                {unit.detail} · HP {unit.hp}/{unit.hpMax}
+                HP {unit.hp}/{unit.hpMax} · {unit.detail}
               </small>
             </div>
             <button

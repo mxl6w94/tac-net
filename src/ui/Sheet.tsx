@@ -26,6 +26,14 @@ export function Sheet({
       (a, b) => Number(b.unit!.kind === "pc") - Number(a.unit!.kind === "pc"),
     );
   const units = [...placed, ...store.bench];
+  /** Two mechs of one pilot share a callsign, so add the mech's name. */
+  const label = ({ unit }: Token) => {
+    const twins = units.filter((t) => t.unit!.name === unit!.name);
+    const mech = unit!.detail.split(" / ")[0];
+    return mech && twins.some((t) => t.unit!.detail !== unit!.detail)
+      ? `${unit!.name} (${mech})`
+      : unit!.name;
+  };
   const token = units.find((t) => t.id === unitId) ?? units[0];
   return (
     <div className="stack">
@@ -47,7 +55,7 @@ export function Sheet({
                 title={isBench(t.id) ? "Not on this map" : undefined}
                 onClick={() => onPick(t.id)}
               >
-                {t.unit!.name}
+                {label(t)}
               </button>
             ))}
           </div>

@@ -45,13 +45,19 @@ function ItemCard({
     );
   const spentWord = item.reload === "recharge" ? "Used" : "Unloaded";
   const readyWord = item.reload === "recharge" ? "Ready" : "Loaded";
-  const controls =
-    full !== undefined || item.reload || (breakable && item.kind !== "Trait");
+  const canBreak =
+    breakable &&
+    item.kind !== "Trait" &&
+    // Still offered if already marked, so it can be undone.
+    (!item.tags.includes("Indestructible") || !!state.destroyed);
+  const controls = full !== undefined || item.reload || canBreak;
+  // "Gear" and "Shield" are both a kind and a tag.
+  const tags = item.tags.filter((t) => t !== item.kind);
   return (
     <div className={`item ${state.destroyed ? "broken" : ""}`}>
       <Rules
         name={name}
-        note={[item.kind, item.stats, item.tags.join(", ")]
+        note={[item.kind, item.stats, tags.join(", ")]
           .filter(Boolean)
           .join(" · ")}
         text={item.text}
@@ -104,7 +110,7 @@ function ItemCard({
               {state.spent ? spentWord : readyWord}
             </button>
           )}
-          {breakable && item.kind !== "Trait" && (
+          {canBreak && (
             <button
               className={state.destroyed ? "danger" : "quiet"}
               aria-pressed={!!state.destroyed}
