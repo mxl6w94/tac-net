@@ -7,10 +7,10 @@ export default defineConfig({
       {
         test: {
           name: "room",
-          // Each file starts its own browser.
-          maxWorkers: 4,
+          // Each file starts its own browser, and GitHub's computer is small.
+          maxWorkers: process.env.CI ? 2 : 4,
           include: ["e2e/**/*.test.ts"],
-          testTimeout: 30_000,
+          testTimeout: 60_000,
           hookTimeout: 60_000,
         },
       },

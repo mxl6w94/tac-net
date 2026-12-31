@@ -61,6 +61,8 @@ addEventListener("message", async (e) => {
 });
 </script>`;
 
+const PATIENCE = process.env.CI ? 20_000 : 5000;
+
 export class Person {
   notices: { message: string; variant?: string }[] = [];
   errors: string[] = [];
@@ -112,7 +114,7 @@ export class Person {
     await this.page.evaluate((n) => (window as Any).remove(n), name);
   }
   async frame(name: string): Promise<Frame> {
-    for (let i = 0; i < 100; i++) {
+    for (const end = Date.now() + PATIENCE; Date.now() < end;) {
       const f = this.page.frame({ name });
       if (
         f &&
@@ -202,8 +204,8 @@ export class Room {
     });
     // Portraits are on the internet, and tests should not depend on it.
     await context.route(/^https:/, (r) => r.abort());
-    // A missing button should fail the test quickly.
-    context.setDefaultTimeout(5000);
+    // A missing button should fail the test quickly, but not on a slow computer.
+    context.setDefaultTimeout(PATIENCE);
     // Loading a page can take longer when several browsers start at once.
     context.setDefaultNavigationTimeout(20000);
     const page = await context.newPage();
@@ -387,7 +389,7 @@ export class Room {
 /** Try until it holds, because saving and drawing take a moment. */
 export async function eventually<T>(
   check: () => T | Promise<T>,
-  ms = 5000,
+  ms = PATIENCE,
 ): Promise<T> {
   const end = Date.now() + ms;
   for (;;) {
