@@ -17,6 +17,7 @@ import {
   SKILL_NAMES,
 } from "../lancer/attacks";
 import { signed } from "../lancer/dice";
+import { aboutItem } from "../lancer/log";
 import { selfEffects } from "../lancer/selfEffects";
 import { Item, SheetData } from "../lancer/sheetTypes";
 import {
@@ -154,11 +155,26 @@ function ActionCard({
   canAct: boolean;
 }) {
   const open = useRoller();
-  const { round } = useStore().combat;
+  const store = useStore();
+  const { round } = store.combat;
   const used = isUsed(unit, a);
   const warn = canAct ? warnings(unit, a, a.item) : [];
   const roll = (item: Item, attack: Attack) =>
-    open(attackRequest(unit, unitId, sheet, item, attack, round));
+    open({
+      ...attackRequest(unit, unitId, sheet, item, attack, round),
+      // Using the action has already spent it.
+      item: undefined,
+      hint: undefined,
+    });
+  /** Everyone has the common actions, so those need no explanation. */
+  const announce = () =>
+    store.roll({
+      unitId,
+      title: a.name,
+      kind: "use",
+      total: 0,
+      ...(a.item ? aboutItem(a.item) : a.from && { text: a.text }),
+    });
   const weapons = (
     a.id === "act_fight"
       ? (sheet.pilot?.gear ?? [])
@@ -173,7 +189,7 @@ function ActionCard({
       .filter((x) => x.type === "melee" || x.type === "ranged")
       .map((attack) => ({ item, attack })),
   );
-  const plain: Item = { id: a.id, name: a.name, text: "", tags: [] };
+  const plain: Item = { id: a.id, name: a.name, text: a.terse ?? "", tags: [] };
   const own = a.item ? attacksOf(a.item) : [];
   const attack =
     commonAttack(a.id, unit) ??
@@ -206,7 +222,15 @@ function ActionCard({
           {a.id === "act_overcharge" ? (
             <Overcharge unit={unit} unitId={unitId} edit={edit} />
           ) : /^act_stabilize/.test(a.id) ? (
-            <StabilizeForm unit={unit} edit={edit} sheet={sheet} action={a} />
+            <StabilizeForm
+              unit={unit}
+              edit={(fn) => {
+                edit(fn);
+                announce();
+              }}
+              sheet={sheet}
+              action={a}
+            />
           ) : (
             <div className="buttons">
               {weapons.map(({ item, attack: x }) => {
@@ -249,6 +273,7 @@ function ActionCard({
                     }),
                   );
                   if (attack) roll(a.item ?? plain, attack);
+                  else announce();
                 }}
               >
                 {label}

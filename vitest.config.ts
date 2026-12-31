@@ -7,6 +7,8 @@ export default defineConfig({
       {
         test: {
           name: "room",
+          // Each file starts its own browser.
+          maxWorkers: 4,
           include: ["e2e/**/*.test.ts"],
           testTimeout: 30_000,
           hookTimeout: 60_000,

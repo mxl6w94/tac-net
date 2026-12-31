@@ -204,6 +204,8 @@ export class Room {
     await context.route(/^https:/, (r) => r.abort());
     // A missing button should fail the test quickly.
     context.setDefaultTimeout(5000);
+    // Loading a page can take longer when several browsers start at once.
+    context.setDefaultNavigationTimeout(20000);
     const page = await context.newPage();
     const p = new Person(this, name, role, context, page);
     context.on("page", (x) =>

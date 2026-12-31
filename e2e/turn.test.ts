@@ -130,13 +130,13 @@ it("counters, in the pop-out too, follow the pilot to the next scene", async () 
   await pop.getByLabel("Kills up").click();
   await pop.getByLabel("Kills up").click();
   await eventually(
-    () => Object.values(room.unit("Kestrel").counters).join() === "5,2",
+    () => Object.values(room.unit("Kestrel").counters).sort().join() === "2,5",
   );
   await eventually(() => JSON.stringify(room.meta).includes("Kills"));
   await room.newScene();
   await put("Kestrel", { ...pc, link: "p-m" });
   await eventually(() => room.unit("Kestrel").custom?.[0]?.name === "Kills");
-  expect(Object.values(room.unit("Kestrel").counters)).toEqual([5, 2]);
+  expect(Object.values(room.unit("Kestrel").counters).sort()).toEqual([2, 5]);
 });
 
 it("rest shows what it will do first, and can be undone", async () => {

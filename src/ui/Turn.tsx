@@ -68,7 +68,7 @@ export function TurnTracker({
         )}
         {Array.from({ length: slots }, (_, i) =>
           pip(
-            t.full && i < 2 ? "Full" : "Quick",
+            "Quick",
             i < taken,
             () =>
               edit((u) => {
@@ -81,6 +81,9 @@ export function TurnTracker({
               }),
             `Quick ${i + 1}`,
           ),
+        )}
+        {pip("Full", !!t.full, () =>
+          edit((u) => setTurn(u, "Full action", { full: !turnOf(u).full })),
         )}
       </div>
       {unit.kind === "npc" &&

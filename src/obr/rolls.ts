@@ -39,10 +39,13 @@ export function receiveRolls() {
     if (!entry) return;
     addToLog(OBR.room.id, entry);
     if (!loadPopups()) return;
+    // Everyday actions such as Boost only go in the log.
+    if (entry.kind === "use" && !entry.text) return;
     const name = entry.unit ?? entry.who;
+    const total = entry.kind === "use" ? "" : `, ${entry.total}`;
     OBR.notification
       .show(
-        `${name}: ${entry.title}, ${entry.total}${entry.result ? `. ${entry.result}` : ""}`,
+        `${name}: ${entry.title}${total}${entry.result ? `. ${entry.result}` : ""}`,
         entry.kind === "structure" || entry.kind === "overheat"
           ? "WARNING"
           : "INFO",

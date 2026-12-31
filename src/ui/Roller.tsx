@@ -21,6 +21,8 @@ import {
 } from "../lancer/dice";
 import { damageText, LogEntry, Rolled } from "../lancer/log";
 import { isMarked, toggleMark } from "../lancer/marks";
+import { spends, spendWeapon } from "../lancer/turn";
+import { usesLeft } from "../lancer/trauma";
 import { DamageType } from "../lancer/unit";
 import { useStore } from "../store";
 
@@ -113,6 +115,14 @@ function Roller({
   const [acc, setAcc] = useState<Term>(accuracyDice(net));
   /** The dice for the accuracy chosen now, keeping what was already typed. */
   const accNow = acc.rolls.length === Math.abs(net) ? acc : accuracyDice(net);
+  const item = r.item;
+  const left =
+    unit && item
+      ? usesLeft(unit, item, unit.kind === "pc" ? unit.limited : 0)
+      : undefined;
+  const [spend, setSpend] = useState(true);
+  /** The first roll says what was used, and uses it. */
+  const begun = useRef(false);
   const [posted, setPosted] = useState(r.kind === "damage");
   const [step, setStep] = useState<"test" | "damage">(
     r.kind === "damage" ? "damage" : "test",
@@ -120,8 +130,30 @@ function Roller({
   const bonus = r.bonus + plus;
   const total = d20.rolls[0] + bonus + accuracyBonus(net, accNow.rolls);
   const crit = r.kind === "attack" && total >= 20;
-  const send = (e: Rolled) =>
-    store.roll({ ...e, unitId: r.unitId, ...(secret && { secret: true }) });
+  const send = (e: Rolled) => {
+    const first = !begun.current;
+    begun.current = true;
+    store.roll({
+      ...(first && r.about),
+      ...e,
+      unitId: r.unitId,
+      ...(secret && { secret: true }),
+    });
+    if (first && spend && r.unitId && spends(item))
+      store.update([r.unitId], (u) => u && spendWeapon(u, item));
+  };
+  const spendSwitch = spends(item) && !begun.current && (
+    <label className="check">
+      <input
+        type="checkbox"
+        checked={spend}
+        onChange={() => setSpend(!spend)}
+      />
+      {left === undefined
+        ? "Mark as used when rolled"
+        : `Spend 1 use when rolled (${left} left)`}
+    </label>
+  );
 
   const post = (die: Term, a: Term) => {
     const sum = die.rolls[0] + bonus + accuracyBonus(net, a.rolls);
@@ -148,6 +180,7 @@ function Roller({
     return (
       <div ref={box} tabIndex={-1} className="stack">
         <Head title={r.title} close={close} />
+        {spendSwitch}
         <DamageStep
           request={r}
           crit={crit && !r.noCrit}
@@ -225,6 +258,7 @@ function Roller({
           onStep={(n) => setPlus(plus + n)}
         />
       </div>
+      {spendSwitch}
       <div className="buttons">
         <button
           className="primary"

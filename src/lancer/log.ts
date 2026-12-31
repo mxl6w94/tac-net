@@ -1,5 +1,6 @@
 import { DamageType, Unit } from "./unit";
 import type { RollKind } from "./attacks";
+import type { Item } from "./sheetTypes";
 
 /** One roll, as everyone reads it. Kept small, because it is sent to the whole room. */
 export interface LogEntry {
@@ -10,10 +11,15 @@ export interface LogEntry {
   who: string;
   unit?: string;
   title: string;
-  kind: RollKind | "structure" | "overheat" | "recharge";
+  /** "use" has no dice: something was used, and this is what it does. */
+  kind: RollKind | "structure" | "overheat" | "recharge" | "use";
   total: number;
   /** Each die and bonus. Missing when players may not see them. */
   detail?: string;
+  /** Range, damage and tags of what was used, in one line. */
+  stats?: string;
+  /** Its rules text. */
+  text?: string;
   /** What it means, such as "Critical hit". */
   result?: string;
   damage?: { type: DamageType; n: number }[];
@@ -21,6 +27,16 @@ export interface LogEntry {
   /** Only the GM who rolled has this entry. */
   secret?: true;
 }
+/** What the log says about a weapon or ability. */
+export const aboutItem = (item: Item): Pick<LogEntry, "stats" | "text"> => {
+  const stats = [item.stats, item.tags.join(", ")].filter(Boolean).join(" · ");
+  return {
+    ...(stats && { stats }),
+    ...(item.text && { text: item.text.slice(0, MAX_TEXT) }),
+  };
+};
+const MAX_TEXT = 2000;
+
 /** What the roller makes. The rest is filled in when it is sent. */
 export type Rolled = Omit<LogEntry, "id" | "t" | "who" | "unit"> & {
   unitId?: string;
@@ -29,8 +45,9 @@ export type Rolled = Omit<LogEntry, "id" | "t" | "who" | "unit"> & {
 export const MAX_LOG = 60;
 
 /**
- * What the others get. Showing the die and the total would give away an NPC's
- * bonus, so for anything not revealed they only get the total.
+ * What the others get. They may know which weapon or ability was used, but the
+ * die next to the total would give away an NPC's bonus. So for anything not
+ * revealed, the numbers behind the total are left out.
  */
 export function forOthers(entry: LogEntry, unit?: Unit): LogEntry | undefined {
   if (entry.secret) return undefined;
@@ -42,16 +59,20 @@ export function forOthers(entry: LogEntry, unit?: Unit): LogEntry | undefined {
       ? unit.reveal.stats
       : unit.reveal.features;
   if (part && !unit.hidden) return entry;
-  // That it has something to recharge is a secret too.
-  if (entry.kind === "recharge") return undefined;
-  const { detail: _detail, ...rest } = entry;
-  const name = unit.hidden ? { ...rest, unit: "An enemy" } : rest;
-  const plain: Partial<Record<LogEntry["kind"], string>> = {
-    attack: "Attack",
-    tech: "Tech attack",
-    damage: "Damage",
+  // That it has something to recharge is a secret, and so is a hidden unit
+  // doing something quietly.
+  if (entry.kind === "recharge" || (entry.kind === "use" && unit.hidden))
+    return undefined;
+  const { detail: _detail, stats, ...rest } = entry;
+  const shown = stats
+    ?.split(" · ")
+    .filter((s) => !/^Attack \+|^\+\d+ accuracy/i.test(s))
+    .join(" · ");
+  return {
+    ...rest,
+    ...(shown && { stats: shown }),
+    ...(unit.hidden && { unit: "An enemy" }),
   };
-  return { ...name, title: plain[entry.kind] ?? entry.title };
 }
 
 const text = (x: unknown, max: number) =>
@@ -70,6 +91,8 @@ export function readEntry(raw: unknown): LogEntry | undefined {
     total: e.total,
     ...(e.unit && { unit: text(e.unit, 60) }),
     ...(e.detail && { detail: text(e.detail, 600) }),
+    ...(e.stats && { stats: text(e.stats, 300) }),
+    ...(e.text && { text: text(e.text, MAX_TEXT) }),
     ...(e.result && { result: text(e.result, 200) }),
     ...(Array.isArray(e.damage) && {
       damage: e.damage

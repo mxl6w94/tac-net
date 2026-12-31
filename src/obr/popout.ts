@@ -46,16 +46,23 @@ export type FromHub = { tacnet: "state"; state: SharedState };
 export const HELLO_MS = 1500;
 
 async function readState(): Promise<SharedState> {
-  const [role, theme, scene, selection, room] = await Promise.all([
+  const [role, theme, ready, selection, room] = await Promise.all([
     OBR.player.getRole(),
     OBR.theme.getTheme(),
     OBR.scene.isReady(),
     OBR.player.getSelection(),
     OBR.room.getMetadata(),
   ]);
-  const [items, metadata] = scene
-    ? await Promise.all([OBR.scene.items.getItems(), OBR.scene.getMetadata()])
-    : [[], {}];
+  // The scene may close while it is being read. A new state follows when the
+  // next one opens.
+  const read = ready
+    ? await Promise.all([
+        OBR.scene.items.getItems(),
+        OBR.scene.getMetadata(),
+      ]).catch(() => undefined)
+    : undefined;
+  const scene = !!read;
+  const [items, metadata] = read ?? [[], {}];
   const tokens = toTokens(items);
   const roster = loadRoster();
   return {

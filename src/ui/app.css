@@ -751,3 +751,13 @@ nav.tabs-2 button {
   padding-left: 18px;
   font-size: 13px;
 }
+.effect {
+  margin: 2px 0;
+  font-size: 12.5px;
+  white-space: pre-line;
+}
+.effect button {
+  min-height: 0;
+  padding: 0 6px;
+  font-size: 12px;
+}

@@ -105,16 +105,34 @@ export function FreeRoller() {
 const time = (t: number) =>
   new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
+/** Rules text, cut short until it is clicked. */
+function Effect({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const long = text.length > 260;
+  return (
+    <p className="effect">
+      {open || !long ? text : `${text.slice(0, 240).trimEnd()}... `}
+      {long && (
+        <button className="quiet" onClick={() => setOpen(!open)}>
+          {open ? "Less" : "More"}
+        </button>
+      )}
+    </p>
+  );
+}
+
 export function LogRow({ entry: e }: { entry: LogEntry }) {
   return (
     <div className={`roll ${e.result?.startsWith("Critical") ? "crit" : ""}`}>
-      <strong className="total">{e.total}</strong>
+      <strong className="total">{e.kind === "use" ? "•" : e.total}</strong>
       <div>
         <span>
           {e.unit ?? e.who}: {e.title}
           {e.secret && <em> secret</em>}
         </span>
         {e.result && <b>{e.result}</b>}
+        {e.stats && <small>{e.stats}</small>}
+        {e.text && <Effect text={e.text} />}
         {e.detail && <small>{e.detail}</small>}
         <small>
           {e.unit && `${e.who}, `}

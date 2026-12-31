@@ -90,7 +90,7 @@ it("attack, critical hit, damage, then the target's damage tab", async () => {
   await eventually(() => room.unit("Witch").hp === 6);
 });
 
-it("players get only the total of an unrevealed NPC, and nothing of a secret roll", async () => {
+it("players see what an unrevealed NPC used but not its bonus, and nothing of a secret roll", async () => {
   room.scene = sheets;
   await put("Witch", { kind: "npc", sheet: "n" });
   const gm = await room.join("gm", "GM");
@@ -107,9 +107,9 @@ it("players get only the total of an unrevealed NPC, and nothing of a secret rol
   };
   await attack(true);
   await attack(false);
-  await panel.getByText("Witch: Attack").waitFor();
+  await panel.getByText("Witch: Tear Apart").waitFor();
   await eventually(async () => (await panel.locator(".roll").count()) === 1);
-  expect(JSON.stringify(room.sent)).not.toMatch(/Tear|d20|secret|\+3/);
+  expect(JSON.stringify(room.sent)).not.toMatch(/d20|secret|\+3/);
   // The GM's own log has both.
   await s.getByRole("button", { name: "Dice" }).click();
   await eventually(async () => (await s.locator(".roll").count()) === 2);
@@ -152,4 +152,69 @@ it("structure checks and System Trauma are logged once", async () => {
   await menu.getByRole("button", { name: "Apply Impaired" }).click();
   await panel.getByText("Glancing Blow").waitFor();
   await eventually(async () => (await panel.locator(".roll").count()) === 1);
+});
+
+it("rolling with something spends it and shows everyone what it does", async () => {
+  const long = "Sticky foam. " + "It keeps going. ".repeat(30);
+  room.scene = {
+    "com.tac-net/sheet/n": {
+      ...base,
+      features: [
+        {
+          id: "a",
+          name: "Big Gun",
+          kind: "Weapon",
+          tags: ["Smart"],
+          text: "On hit: target is Slowed.",
+          stats: "Range 5 · 4 Energy · Attack +3",
+          reload: "recharge",
+          on: 5,
+        },
+        {
+          id: "b",
+          name: "Foam",
+          kind: "System",
+          tags: [],
+          text: long,
+          uses: 2,
+        },
+      ],
+    },
+  };
+  await put("Witch", { kind: "npc", sheet: "n", started: 1 });
+  const gm = await room.join("gm", "GM");
+  const ana = await room.join("ana", "PLAYER");
+  const panel = await ana.open("panel");
+  const s = await openSheet(gm);
+  await s.getByRole("button", { name: "Features", exact: true }).click();
+  await s.getByRole("button", { name: "Attack: Big Gun" }).click();
+  // Opening the roller is not using it yet.
+  expect(room.unit("Witch").gear.a?.spent).toBeFalsy();
+  await s.getByRole("button", { name: "Roll d20" }).click();
+  await eventually(() => room.unit("Witch").gear.a?.spent === true);
+  await panel.getByText("Witch: Big Gun").waitFor();
+  await panel.getByText("On hit: target is Slowed.").waitFor();
+  await s.getByRole("button", { name: "Roll damage" }).click();
+  await s.getByRole("button", { name: "Send damage" }).click();
+  await panel.getByText("4 energy").first().waitFor();
+  // The description comes once, not again with the damage.
+  expect(await panel.getByText("On hit: target is Slowed.").count()).toBe(1);
+  await s.getByRole("button", { name: "Close roller" }).click();
+  await s.getByText("Used (recharges on 5+)").waitFor();
+
+  await s.getByRole("button", { name: "Use Foam" }).click();
+  await panel.getByText("Witch: Foam").waitFor();
+  await eventually(() => room.unit("Witch").gear.b?.used === 1);
+  await panel.getByRole("button", { name: "More", exact: true }).click();
+  await panel.getByRole("button", { name: "Less" }).waitFor();
+  await eventually(() =>
+    ana.notices.some((n) => /Witch: Foam/.test(JSON.stringify(n))),
+  );
+
+  // The Full button takes both quick actions.
+  await s.getByRole("button", { name: "Combat" }).click();
+  await s.getByRole("button", { name: "Full: available" }).click();
+  await s.getByRole("button", { name: "Quick 2: used" }).waitFor();
+  await s.getByRole("button", { name: "Full: used" }).click();
+  await s.getByRole("button", { name: "Quick 1: available" }).waitFor();
 });

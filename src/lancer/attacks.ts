@@ -1,4 +1,5 @@
 import { damageType, DamagePart, readFormula } from "./dice";
+import { aboutItem, LogEntry } from "./log";
 import { isMarked, Once } from "./marks";
 import { hasEffect } from "./rules";
 import { Bonus, Item, SheetData } from "./sheetTypes";
@@ -46,6 +47,10 @@ export interface RollRequest {
   remind?: string[];
   /** Most NPCs cannot score critical hits. */
   noCrit?: boolean;
+  /** Shown in the log with the first roll. */
+  about?: Pick<LogEntry, "stats" | "text">;
+  /** What the roll uses up. */
+  item?: Item;
   hint?: string;
 }
 
@@ -236,6 +241,8 @@ export function attackRequest(
     ap: attack.ap,
     remind: attack.remind,
     noCrit: tech || !pc,
+    about: aboutItem(item),
+    item,
     hint: [
       unit.gear[item.id]?.destroyed && "This is destroyed.",
       unit.gear[item.id]?.spent &&

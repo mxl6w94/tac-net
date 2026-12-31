@@ -193,10 +193,23 @@ describe("what others see of a roll", () => {
     detail: "d20: 13 +4",
   };
   const npc = blankUnit();
-  it("only the total for an NPC that is not revealed", () => {
-    const seen = forOthers(entry, npc)!;
-    expect(seen.total).toBe(17);
-    expect(JSON.stringify(seen)).not.toMatch(/Tear|d20|\+4/);
+  it("what an unrevealed NPC used, but not the numbers behind the total", () => {
+    const used = {
+      ...entry,
+      stats: "Range 5 · Attack +4 · Smart",
+      text: "Hurts.",
+    };
+    const seen = forOthers(used, npc)!;
+    expect(seen).toMatchObject({
+      total: 17,
+      title: "Tear Down",
+      stats: "Range 5 · Smart",
+      text: "Hurts.",
+    });
+    expect(JSON.stringify(seen)).not.toMatch(/d20|\+4/);
+    const quiet = { ...used, kind: "use" as const };
+    expect(forOthers(quiet, npc)?.title).toBe("Tear Down");
+    expect(forOthers(quiet, { ...npc, hidden: true })).toBeUndefined();
     expect(forOthers({ ...entry, kind: "recharge" }, npc)).toBeUndefined();
     expect(forOthers(entry, { ...npc, hidden: true })!.unit).toBe("An enemy");
     expect(forOthers(entry, { ...npc, reveal: { features: true } })).toBe(

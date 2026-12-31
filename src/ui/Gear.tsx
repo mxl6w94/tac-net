@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { aboutItem } from "../lancer/log";
 import { attackRequest, attacksOf, placeOf } from "../lancer/attacks";
 import { newId } from "../lancer/effects";
 import { MAX_NOTE, RESERVES } from "../lancer/reserves";
@@ -144,6 +145,33 @@ function ItemCard({
   extra?: Bonus[];
 }) {
   const { id, name } = item;
+  const store = useStore();
+  const open = useRoller();
+  /** After its charge is spent: roll for it, or tell everyone what it does. */
+  const announce = () => {
+    const attacks = attacksOf(item);
+    if (attacks.length === 1)
+      open({
+        ...attackRequest(
+          unit,
+          unitId,
+          sheet,
+          item,
+          attacks[0],
+          store.combat.round,
+        ),
+        item: undefined,
+        hint: undefined,
+      });
+    else
+      store.roll({
+        unitId,
+        title: name,
+        kind: "use",
+        total: 0,
+        ...aboutItem(item),
+      });
+  };
   const state = unit.gear[id] ?? {};
   const full = usesMax(unit, item, bonus);
   const left = Math.max(0, (full ?? 0) - (state.used ?? 0));
@@ -190,7 +218,10 @@ function ItemCard({
               <button
                 aria-label={`Use ${name}`}
                 disabled={left <= 0}
-                onClick={() => setLeft(left - 1)}
+                onClick={() => {
+                  setLeft(left - 1);
+                  announce();
+                }}
               >
                 Use
               </button>
@@ -231,9 +262,10 @@ function ItemCard({
               </span>
               <button
                 aria-label={`${state.spent ? "Make available" : "Use"} ${name}`}
-                onClick={() =>
-                  setSpent(!state.spent, state.spent ? "available" : "used")
-                }
+                onClick={() => {
+                  setSpent(!state.spent, state.spent ? "available" : "used");
+                  if (!state.spent) announce();
+                }}
               >
                 {state.spent ? "Make available" : "Use"}
               </button>
@@ -348,6 +380,7 @@ const Section = ({
 );
 
 export function MechGear({ sheet, unit, edit, unitId }: SheetProps) {
+  const store = useStore();
   const weapons = sheet.mounts.flatMap((m) => m.items);
   const loading = weapons
     .filter((w) => w.reload === "loading")
@@ -411,15 +444,23 @@ export function MechGear({ sheet, unit, edit, unitId }: SheetProps) {
               <div className="buttons">
                 <button
                   aria-pressed={unit.coreSpent}
-                  onClick={() =>
+                  onClick={() => {
                     edit((u) =>
                       change(
                         u,
                         u.coreSpent ? "Core power restored" : "Core power used",
                         { coreSpent: !u.coreSpent },
                       ),
-                    )
-                  }
+                    );
+                    if (!unit.coreSpent)
+                      store.roll({
+                        unitId,
+                        title: core.activeName || core.name,
+                        kind: "use",
+                        total: 0,
+                        text: core.active,
+                      });
+                  }}
                 >
                   {unit.coreSpent ? "Core power used" : "Core power ready"}
                 </button>

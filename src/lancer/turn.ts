@@ -128,7 +128,7 @@ export function spendItem(u: Unit, item: Item): Unit["gear"] {
     },
   };
 }
-const spends = (item?: Item): item is Item =>
+export const spends = (item?: Item): item is Item =>
   !!item && (!!item.reload || item.uses !== undefined);
 
 /** Marks an action as used, with the charge it costs. One step for Undo. */
@@ -156,7 +156,7 @@ export function takeAction(
     ...more,
   });
 }
-/** Another weapon in the same Skirmish or Barrage. */
+/** One more weapon in the same Skirmish or Barrage. */
 export const spendWeapon = (u: Unit, item: Item): Unit =>
   spends(item)
     ? change(u, `Used ${item.name}`, { gear: spendItem(u, item) })
