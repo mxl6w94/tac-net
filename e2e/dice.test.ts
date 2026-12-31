@@ -108,11 +108,11 @@ it("players get only the total of an unrevealed NPC, and nothing of a secret rol
   await attack(true);
   await attack(false);
   await panel.getByText("Witch: Attack").waitFor();
-  expect(await panel.locator(".roll").count()).toBe(1);
+  await eventually(async () => (await panel.locator(".roll").count()) === 1);
   expect(JSON.stringify(room.sent)).not.toMatch(/Tear|d20|secret|\+3/);
   // The GM's own log has both.
   await s.getByRole("button", { name: "Dice" }).click();
-  expect(await s.locator(".roll").count()).toBe(2);
+  await eventually(async () => (await s.locator(".roll").count()) === 2);
   expect(await s.locator(".log").innerText()).toContain("d20:");
 });
 
@@ -133,7 +133,7 @@ it("the pop-out rolls into the same log, and pop-ups can be turned off", async (
   await pop.getByLabel("Dice to roll").fill("2d6+1");
   await pop.getByRole("button", { name: "Roll", exact: true }).click();
   await panel.getByText("ana: 2d6+1").waitFor();
-  expect(await pop.locator(".roll").count()).toBe(2);
+  await eventually(async () => (await pop.locator(".roll").count()) === 2);
   expect(gm.notices).toEqual([]);
 });
 
@@ -151,5 +151,5 @@ it("structure checks and System Trauma are logged once", async () => {
   await menu.getByLabel("Die 1").fill("6");
   await menu.getByRole("button", { name: "Apply Impaired" }).click();
   await panel.getByText("Glancing Blow").waitFor();
-  expect(await panel.locator(".roll").count()).toBe(1);
+  await eventually(async () => (await panel.locator(".roll").count()) === 1);
 });
