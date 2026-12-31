@@ -121,7 +121,14 @@ it("counters, in the pop-out too, follow the pilot to the next scene", async () 
   const s = await openSheet(ana);
   await s.getByRole("button", { name: "Pilot", exact: true }).click();
   await s.getByLabel("Shooter Die down").click();
-  await s.getByRole("button", { name: "Close sheet" }).click();
+  await eventually(() => room.unit("Kestrel").counters.die === 5);
+  // This removes the window the button is in, so do not wait for the click.
+  await s
+    .getByRole("button", { name: "Close sheet" })
+    .evaluate((b: HTMLElement) => void setTimeout(() => b.click()));
+  await eventually(
+    () => !ana.page.frame({ name: "popover:com.tac-net/sheet" }),
+  );
   const pop = await popOut(ana);
   await pop.getByRole("button", { name: "Combat" }).click();
   await pop.getByRole("button", { name: "Add a counter" }).click();
