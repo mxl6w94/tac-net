@@ -13,6 +13,8 @@ import {
   updateRosterUnit,
   useRoster,
 } from "./roster";
+import { newId } from "./lancer/effects";
+import { forOthers, LogEntry } from "./lancer/log";
 import { SheetData } from "./lancer/sheetTypes";
 import { Combat, isOpen, makeClock, Store, StoreContext, Token } from "./store";
 import "./ui/app.css";
@@ -130,6 +132,7 @@ function Demo() {
   const [role, setRole] = useState<Store["role"]>("GM");
   const [dark, setDark] = useState(true);
   const [sheet, setSheet] = useState<string>();
+  const [log, setLog] = useState<LogEntry[]>([]);
   const roster = useRoster();
   const [saved, setSaved] = useState<Record<string, SheetData>>({});
   const store = useMemo<Store>(
@@ -142,6 +145,24 @@ function Demo() {
       tokens,
       selection,
       combat,
+      // The player view shows what players would have been sent.
+      log:
+        role === "GM"
+          ? log
+          : log.flatMap(
+              (e) =>
+                forOthers(
+                  e,
+                  tokens.find((t) => t.unit?.name === e.unit)?.unit,
+                ) ?? [],
+            ),
+      roll({ unitId, ...r }) {
+        const unit = tokens.find((t) => t.id === unitId)?.unit?.name;
+        setLog((all) => [
+          ...all,
+          { ...r, id: newId(), t: Date.now(), who: "You", unit },
+        ]);
+      },
       async update(ids, fn) {
         for (const id of ids.filter(isBench)) {
           const entry = benchEntry(id);
@@ -174,7 +195,7 @@ function Demo() {
       },
       openSheet: (id) => setSheet(id ?? "a"),
     }),
-    [role, dark, tokens, selection, combat, roster, saved],
+    [role, dark, tokens, selection, combat, roster, saved, log],
   );
   const frame = { width: 320, height: 640, borderRadius: 12 };
   const bg = { background: dark ? "#2b2e3b" : "#f1f3f9" };

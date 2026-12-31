@@ -4,6 +4,7 @@ import { timeLeft } from "../lancer/timers";
 import { COMBAT_KEY, UNIT_KEY } from "../obr/keys";
 import { serveCarry } from "../obr/carrySync";
 import { servePopouts } from "../obr/popout";
+import { receiveRolls } from "../obr/rolls";
 import { reportFailure, updateUnits } from "../obr/scene";
 import { Combat, isOpen, makeClock } from "../store";
 import { getImageCenter } from "./mathHelpers";
@@ -122,6 +123,7 @@ async function redrawAll() {
 
 OBR.onReady(async () => {
   servePopouts();
+  receiveRolls();
   serveCarry(updateUnits, reportFailure);
   const every = [
     { key: "layer", value: "CHARACTER", coordinator: "||" as const },

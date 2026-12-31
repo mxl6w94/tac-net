@@ -1,3 +1,4 @@
+import type { Attack } from "./attacks";
 import type { Once } from "./marks";
 
 /** Name and rules text. */
@@ -33,6 +34,8 @@ export interface Item extends Entry {
   /** What kind of action it takes. */
   act?: string;
   once?: Once;
+  /** What can be rolled with it. Missing on sheets imported before 0.6. */
+  attacks?: Attack[];
   mods?: Bonus[];
   /** System damage can destroy it. Missing on sheets imported before 0.5. */
   target?: "weapon" | "system";

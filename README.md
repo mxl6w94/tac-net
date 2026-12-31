@@ -5,6 +5,10 @@ A Lancer combat tracker for [Owlbear Rodeo](https://www.owlbear.rodeo). Mech sta
 - Import COMP/CON pilots (v2 and v3), NPCs and whole encounters
 - HP, heat, structure, stress, effects with turn timers and burn drawn on tokens; hide any token's stats from players
 - Damage helper (armor, AP, resistance, Exposed) with editable results and undo
+- Attacks, damage, checks, skill triggers and NPC features roll from the sheet, with accuracy, critical hits and typed-in dice
+- A shared roll log. NPCs the GM has not revealed only show the total, and the GM can roll in secret
+- The GM reveals each NPC piece by piece
+- COMP/CON content packs (.lcp), kept in your browser
 - Structure and overheating checks
 - Rounds and "acted" markers
 

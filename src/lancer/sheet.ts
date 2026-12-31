@@ -1,3 +1,5 @@
+import type { Attack } from "./attacks";
+import { damageType, DamagePart, readFormula } from "./dice";
 import { plain } from "./effects";
 import { Kind, Library, nameFromId } from "./library";
 import { readOnce } from "./marks";
@@ -103,6 +105,98 @@ function toBonus(ref: Any, data: Any): Bonus {
   };
 }
 
+/** Damage that can be rolled. Skips amounts such as "N/A". */
+const damageParts = (values: Any, tier: number): DamagePart[] =>
+  list(values).flatMap((v) => {
+    const dice = String(atTier(v.val, tier) ?? "").replace(/\s/g, "");
+    return readFormula(dice) ? [{ dice, type: damageType(v.type ?? "") }] : [];
+  });
+const REMIND =
+  /^(reliable|overkill|knockback|heat|smart|seeking|arcing|inaccurate)/i;
+
+/** Every attack or damage roll that one item can make. */
+function toAttacks(
+  data: Any,
+  kind: Kind,
+  tier: number,
+  lib: Library,
+): Attack[] {
+  const from = (p: Any, name: string | undefined, type: Attack["type"]) => {
+    const tags = [...list(data.tags), ...(p === data ? [] : list(p.tags))];
+    const has = (id: string) => tags.some((t) => t.id === id);
+    const values = list(p.damage);
+    const damage = damageParts(values, tier);
+    const bonus = atTier(p.attack_bonus ?? data.attack_bonus, tier);
+    const acc =
+      (Number(atTier(p.accuracy ?? data.accuracy, tier)) || 0) +
+      (has("tg_accurate") ? 1 : 0) -
+      (has("tg_inaccurate") ? 1 : 0);
+    const remind = [
+      ...(values.some((v) => /variable/i.test(v.type ?? ""))
+        ? ["choose the damage type"]
+        : []),
+      ...tagNames(tags, tier, lib).filter((t) => REMIND.test(t)),
+    ];
+    const attack: Attack = {
+      type,
+      ...(name && { name }),
+      ...(bonus !== undefined && { bonus: Number(bonus) || 0 }),
+      ...(acc !== 0 && { acc }),
+      ...(damage.length > 0 && { damage }),
+      ...((has("tg_ap") || values.some((v) => v.ap)) && { ap: true as const }),
+      ...(remind.length > 0 && { remind }),
+    };
+    return type === "none" && damage.length === 0 ? [] : [attack];
+  };
+  const reach = (p: Any): Attack["type"] =>
+    /melee/i.test(`${data.type} ${data.weapon_type}`) ||
+    (list(p.range).length > 0 &&
+      list(p.range).every((r) => /threat/i.test(r.type ?? "")))
+      ? "melee"
+      : "ranged";
+  const profiles = list(data.profiles);
+  if (kind === "weapons" || data.type === "Weapon")
+    return profiles.length > 0
+      ? profiles.flatMap((p) =>
+          from(p, profiles.length > 1 ? p.name : undefined, reach(p)),
+        )
+      : from(data, undefined, reach(data));
+  if (kind === "npc_features") {
+    if (data.type === "Tech" && data.attack_bonus !== undefined)
+      return from(data, undefined, "tech");
+    if (data.attack_bonus !== undefined)
+      return from(data, undefined, reach(data));
+  }
+  if (kind === "pilot_gear" && list(data.range).length > 0)
+    return from(data, undefined, reach(data));
+  const actions = [
+    ...list(data.actions).map((a) => ({ ...a, name: a.name || data.name })),
+    ...list(data.deployables).flatMap((d) => [
+      { ...d, attack_bonus: undefined },
+      ...list(d.actions),
+    ]),
+  ];
+  const found = actions.flatMap((a) => {
+    const text = `${a.detail ?? ""}`;
+    const tech =
+      /invade/i.test(a.activation ?? "") ||
+      (/tech/i.test(a.activation ?? "") && /tech attack/i.test(text));
+    // Where the data and the rules text disagree, the text is what was printed.
+    const damage = list(a.damage).map((d) => {
+      const said = plain(text).match(
+        new RegExp(`(\\d+d\\d+(?:\\+\\d+)?) (?:AP )?${d.type}`, "i"),
+      );
+      return said ? { ...d, val: said[1] } : d;
+    });
+    return from(
+      { ...a, damage },
+      a.name === data.name ? undefined : a.name,
+      tech ? "tech" : "none",
+    );
+  });
+  return found.length > 0 ? found : from(data, undefined, "none");
+}
+
 /** One weapon, system, NPC feature or piece of pilot gear. */
 function toItem(ref: Any, kind: Kind, lib: Library, tier = 1): Item {
   const data = lib.get(kind, ref);
@@ -150,6 +244,7 @@ function toItem(ref: Any, kind: Kind, lib: Library, tier = 1): Item {
   /** "Can only be used once before each Full Repair" works like one charge. */
   const single =
     !limited && /\bonce (?:before|per) (?:each |a )?full repair/i.test(text);
+  const attacks = toAttacks(data, kind, tier, lib);
   const target = has("tg_indestructible")
     ? undefined
     : kind === "weapons" || data.type === "Weapon"
@@ -171,6 +266,7 @@ function toItem(ref: Any, kind: Kind, lib: Library, tier = 1): Item {
       list(data.actions)[0]?.activation ??
       (data.type === "Reaction" ? "Reaction" : undefined),
     once: readOnce(text) ?? (has("tg_round") ? "round" : undefined),
+    attacks,
     target,
     ...mods,
     on: recharge ? Number(atTier(recharge.val, tier)) || 6 : undefined,

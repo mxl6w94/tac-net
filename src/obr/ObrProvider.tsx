@@ -2,9 +2,11 @@ import OBR, { Metadata } from "@owlbear-rodeo/sdk";
 import { ReactNode, useEffect, useMemo, useState } from "react";
 import { CarriedPilots } from "../lancer/carry";
 import { SheetData } from "../lancer/sheetTypes";
+import { useLog } from "../logStore";
 import { allSheets, benchOf, useRoster } from "../roster";
 import { Combat, Store, StoreContext, Token } from "../store";
 import { toCarried } from "./carrySync";
+import { postRoll } from "./rolls";
 import {
   placeUnit,
   reportFailure,
@@ -29,6 +31,7 @@ export function ObrProvider({ children }: { children: ReactNode }) {
   const [sceneSheets, setSheets] = useState<Record<string, SheetData>>({});
   const [carried, setCarried] = useState<CarriedPilots>({});
   const roster = useRoster();
+  const log = useLog(ready ? OBR.room.id : "");
 
   useEffect(() => {
     if (!OBR.isAvailable) return;
@@ -92,6 +95,11 @@ export function ObrProvider({ children }: { children: ReactNode }) {
       tokens,
       selection,
       combat,
+      log,
+      roll: (r) =>
+        void postRoll(r, [...tokens, ...bench]).catch((e) =>
+          reportFailure(e, "share the roll"),
+        ),
       update: updateUnits,
       place: placeUnit,
       saveToRoster: (unit) =>
@@ -101,7 +109,7 @@ export function ObrProvider({ children }: { children: ReactNode }) {
       openSheet: (id) =>
         void openSheet(id).catch((e) => reportFailure(e, "open the sheet")),
     }),
-    [role, dark, scene, tokens, bench, sheets, selection, combat],
+    [role, dark, scene, tokens, bench, sheets, selection, combat, log],
   );
 
   if (!ready) return null;

@@ -2,11 +2,14 @@ import { ReactNode, useState } from "react";
 import { NumberKey, change, Unit } from "../lancer/unit";
 import { isBench } from "../roster";
 import { sees, seesAny, Token, useStore } from "../store";
+import { SkillButtons } from "./Actions";
+import { FreeRoller, RollLog } from "./Dice";
 import { MechGear, NpcFeatures, PilotPage } from "./Gear";
 import { NumberInput } from "./NumberInput";
+import { RollerProvider } from "./Roller";
 import { UnitEditor } from "./UnitMenu";
 
-type View = "Combat" | "Mech gear" | "Features" | "Pilot";
+type View = "Combat" | "Mech gear" | "Features" | "Pilot" | "Dice";
 
 /** Every unit this person may see, one tab each. */
 export function Sheet({
@@ -86,29 +89,26 @@ function Pages({
   const store = useStore();
   const sheet = unit.sheet ? store.sheets[unit.sheet] : undefined;
   const views: View[] = sheet?.pilot
-    ? ["Combat", "Mech gear", "Pilot"]
+    ? ["Combat", "Mech gear", "Pilot", "Dice"]
     : sheet && sheet.features.length > 0 && sees(store, token, "features")
-      ? ["Combat", "Features"]
-      : ["Combat"];
+      ? ["Combat", "Features", "Dice"]
+      : ["Combat", "Dice"];
   const view = views.includes(picked) ? picked : "Combat";
   const edit = (fn: (u: Unit) => Unit) => {
     store.update([token.id], (u) => u && fn(u));
   };
   return (
-    <>
-      {views.length > 1 && (
-        <nav aria-label="Sheet pages">
-          {views.map((v) => (
-            <button
-              key={v}
-              aria-pressed={v === view}
-              onClick={() => setView(v)}
-            >
-              {v}
-            </button>
-          ))}
-        </nav>
-      )}
+    <RollerProvider>
+      <nav
+        aria-label="Sheet pages"
+        style={{ gridTemplateColumns: `repeat(${views.length}, 1fr)` }}
+      >
+        {views.map((v) => (
+          <button key={v} aria-pressed={v === view} onClick={() => setView(v)}>
+            {v}
+          </button>
+        ))}
+      </nav>
       {!sheet && (store.role === "GM" || unit.kind === "pc") && (
         <p className="muted">
           Weapons, talents and features are missing. To add them, import this
@@ -125,7 +125,7 @@ function Pages({
           <div className="stack">
             <Portraits unit={unit} fallback={token.image} />
             {sees(store, token, "stats") && (
-              <SheetStats unit={unit} edit={edit} />
+              <SheetStats unit={unit} edit={edit} unitId={token.id} />
             )}
             {!isBench(token.id) && (
               <button onClick={() => store.select(token.id)}>
@@ -144,15 +144,27 @@ function Pages({
         </div>
       )}
       {view === "Mech gear" && sheet && (
-        <MechGear sheet={sheet} unit={unit} edit={edit} />
+        <MechGear sheet={sheet} unit={unit} edit={edit} unitId={token.id} />
       )}
       {view === "Features" && sheet && (
-        <NpcFeatures sheet={sheet} unit={unit} edit={edit} />
+        <NpcFeatures sheet={sheet} unit={unit} edit={edit} unitId={token.id} />
       )}
       {view === "Pilot" && sheet?.pilot && (
-        <PilotPage pilot={sheet.pilot} unit={unit} edit={edit} />
+        <PilotPage
+          pilot={sheet.pilot}
+          sheet={sheet}
+          unit={unit}
+          edit={edit}
+          unitId={token.id}
+        />
       )}
-    </>
+      {view === "Dice" && (
+        <div className="sheet">
+          <FreeRoller />
+          <RollLog />
+        </div>
+      )}
+    </RollerProvider>
   );
 }
 
@@ -207,8 +219,10 @@ const EDITABLE: [NumberKey, string][] = [
 function SheetStats({
   unit,
   edit,
+  unitId,
 }: {
   unit: Unit;
+  unitId: string;
   edit: (fn: (u: Unit) => Unit) => void;
 }) {
   const number = (key: NumberKey, label: string) => (
@@ -220,21 +234,7 @@ function SheetStats({
   );
   return (
     <div className="card">
-      <dl className="stat-grid four">
-        {(
-          [
-            ["Hull", unit.hull],
-            ["Agi", unit.agi],
-            ["Sys", unit.sys],
-            ["Eng", unit.eng],
-          ] as const
-        ).map(([label, n]) => (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd>{signed(n)}</dd>
-          </div>
-        ))}
-      </dl>
+      <SkillButtons unit={unit} unitId={unitId} />
       <dl className="stat-grid three">
         {EDITABLE.map(([key, label]) => (
           <div key={key}>

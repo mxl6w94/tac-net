@@ -21,6 +21,8 @@ import {
 } from "../store";
 import { VERSION } from "../version";
 import { EffectPicker, ExpiredEffects } from "./Effects";
+import { usePopups } from "../logStore";
+import { FreeRoller, RollLog } from "./Dice";
 import { NumberInput } from "./NumberInput";
 import { PackList } from "./Packs";
 import { revealed } from "./Reveal";
@@ -43,6 +45,7 @@ export function Panel() {
         {store.openSheet && store.bench.length > 0 && (
           <button onClick={() => store.openSheet!()}>Character sheets</button>
         )}
+        <Dice />
         <Roster />
         <small>Tac-Net {VERSION}</small>
       </div>
@@ -103,6 +106,7 @@ export function Panel() {
         </p>
       )}
       <GroupEffects units={units} />
+      <Dice />
       <Roster />
       <small>Tac-Net {VERSION}</small>
     </div>
@@ -158,6 +162,27 @@ function Side({ title, tokens }: { title: string; tokens: Token[] }) {
           </Fragment>
         );
       })}
+    </section>
+  );
+}
+
+function Dice() {
+  const [popups, setPopups] = usePopups();
+  return (
+    <section>
+      <h2>Dice and rolls</h2>
+      <div className="stack">
+        <FreeRoller />
+        <RollLog />
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={popups}
+            onChange={() => setPopups(!popups)}
+          />
+          Pop up other people&rsquo;s rolls
+        </label>
+      </div>
     </section>
   );
 }

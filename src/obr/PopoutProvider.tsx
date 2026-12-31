@@ -79,6 +79,9 @@ export function PopoutProvider({ children }: { children: ReactNode }) {
       saveToRoster(unit) {
         post({ tacnet: "roster", unit });
       },
+      roll(roll) {
+        post({ tacnet: "roll", roll });
+      },
       async setCombat(combat) {
         post({ tacnet: "combat", combat });
       },

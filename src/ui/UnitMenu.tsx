@@ -25,7 +25,8 @@ import {
 } from "../lancer/unit";
 import { isBench, useRoster } from "../roster";
 import { canSee, sees, seesAny, Token, useStore } from "../store";
-import { ActionList } from "./Actions";
+import { checkRequest } from "../lancer/attacks";
+import { ActionList, SkillButtons, useSheetOf } from "./Actions";
 import { CheckCard } from "./Checks";
 import {
   EffectList,
@@ -35,6 +36,8 @@ import {
 } from "./Effects";
 import { NumberInput } from "./NumberInput";
 import { RevealControls } from "./Reveal";
+import { RollerProvider, useRoller } from "./Roller";
+import { damageText } from "../lancer/log";
 import { TurnButton } from "./TurnButton";
 
 export type Edit = (fn: (u: Unit) => Unit) => void;
@@ -50,14 +53,15 @@ export function UnitMenu() {
     store.update([token.id], (u) => u && fn(u));
   };
   return (
-    <UnitEditor
-      key={token.id}
-      token={token}
-      unit={token.unit}
-      edit={edit}
-      isGm={store.role === "GM"}
-      remove={() => store.update([token.id], () => undefined)}
-    />
+    <RollerProvider key={token.id}>
+      <UnitEditor
+        token={token}
+        unit={token.unit}
+        edit={edit}
+        isGm={store.role === "GM"}
+        remove={() => store.update([token.id], () => undefined)}
+      />
+    </RollerProvider>
   );
 }
 
@@ -173,6 +177,7 @@ export function UnitEditor({
           check={unit.checks[0]}
           more={unit.checks.length - 1}
           unit={unit}
+          unitId={token.id}
           edit={edit}
         />
       )}
@@ -202,7 +207,9 @@ export function UnitEditor({
             value="stress"
             max="stressMax"
           />
-          {unit.burn > 0 && <BurnRow unit={unit} edit={edit} />}
+          {unit.burn > 0 && (
+            <BurnRow unit={unit} edit={edit} unitId={token.id} />
+          )}
         </>
       )}
 
@@ -223,7 +230,10 @@ export function UnitEditor({
       </nav>
       {tab === "Damage" && <DamageTab unit={unit} edit={edit} />}
       {tab === "Effects" && <EffectsTab unit={unit} edit={edit} open={stats} />}
-      {tab === "Actions" && <ActionList unit={unit} />}
+      {tab === "Actions" && <ActionList unit={unit} unitId={token.id} />}
+      {tab === "Stats" && !inSheet && (
+        <SkillButtons unit={unit} unitId={token.id} />
+      )}
       {tab === "Stats" && (
         <StatsTab
           unit={unit}
@@ -315,11 +325,20 @@ export function Gauge({
   );
 }
 
-function BurnRow({ unit, edit }: Props) {
+function BurnRow({ unit, edit, unitId }: Props & { unitId: string }) {
+  const open = useRoller();
+  const sheet = useSheetOf(unit);
   return (
     <div className="card">
       <span>Burn {unit.burn}: Engineering check at end of turn</span>
       <div className="buttons">
+        <button
+          onClick={() =>
+            open({ ...checkRequest(unit, unitId, sheet, "eng"), title: "Burn" })
+          }
+        >
+          Roll
+        </button>
         <button
           onClick={() => edit((u) => change(u, "Burn cleared", { burn: 0 }))}
         >
@@ -365,6 +384,11 @@ function DamageTab({ unit, edit }: Props) {
     heat?: number;
     burn?: number;
   }>({});
+  const { log } = useStore();
+  const recent = log
+    .filter((e) => e.damage?.length)
+    .slice(-3)
+    .reverse();
   const calc = calculateDamage(unit, input, { ap, half });
   const final = { ...calc, ...override };
   const any = final.damage > 0 || final.heat > 0 || final.burn > 0;
@@ -376,6 +400,34 @@ function DamageTab({ unit, edit }: Props) {
   };
   return (
     <div className="stack">
+      {recent.length > 0 && (
+        <div className="stack tight">
+          <small>Fill in from a recent roll:</small>
+          {recent.map((e) => (
+            <button
+              key={e.id}
+              className="row-button"
+              aria-label={`Use ${damageText(e.damage)} from ${e.unit ?? e.who}`}
+              onClick={() => {
+                setOverride({});
+                setHalf(false);
+                setAp(!!e.ap);
+                setInput(
+                  Object.fromEntries(e.damage!.map((d) => [d.type, d.n])),
+                );
+              }}
+            >
+              <span>
+                {damageText(e.damage)}
+                {e.ap && ", AP"}
+              </span>
+              <small>
+                {e.unit ?? e.who}: {e.title}
+              </small>
+            </button>
+          ))}
+        </div>
+      )}
       <div className="fields five">
         {DAMAGE_TYPES.map((t) => (
           <label key={t}>

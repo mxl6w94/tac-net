@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { attackRequest, attacksOf, placeOf } from "../lancer/attacks";
 import { newId } from "../lancer/effects";
 import { MAX_NOTE, RESERVES } from "../lancer/reserves";
 import { editGear, reloadAll, rollRecharge } from "../lancer/rules";
@@ -14,9 +15,11 @@ import { usesMax } from "../lancer/trauma";
 import { useStore } from "../store";
 import { change, Reserve, Unit } from "../lancer/unit";
 import { NumberInput } from "./NumberInput";
+import { useRoller } from "./Roller";
 import { Edit, Gauge } from "./UnitMenu";
 
 type Props = { unit: Unit; edit: Edit };
+type SheetProps = Props & { sheet: SheetData; unitId: string };
 
 /** A name that opens to show its rules text. */
 function Rules({ name, note, text }: Entry & { note?: string }) {
@@ -85,17 +88,52 @@ function Badges({ bonuses, unit, edit }: Props & { bonuses: Bonus[] }) {
     </div>
   );
 }
-/** What a bonus was put on: the player's choice first, then COMP/CON's. */
-const placeOf = (unit: Unit, b: Bonus) => unit.picks[b.id ?? ""] ?? b.at;
+
+/** Opens the roller for everything one item can do. */
+function RollButtons({
+  item,
+  unit,
+  unitId,
+  sheet,
+}: {
+  item: Item;
+  unit: Unit;
+  unitId: string;
+  sheet: SheetData;
+}) {
+  const open = useRoller();
+  const { round } = useStore().combat;
+  const attacks = attacksOf(item);
+  return attacks.map((a, i) => {
+    const verb =
+      a.type === "tech"
+        ? "Tech attack"
+        : a.type === "none"
+          ? "Roll damage"
+          : "Attack";
+    return (
+      <button
+        key={i}
+        className="roll-button"
+        aria-label={`${verb}: ${item.name}${a.name ? ` ${a.name}` : ""}`}
+        onClick={() => open(attackRequest(unit, unitId, sheet, item, a, round))}
+      >
+        {a.name ? `${verb}: ${a.name}` : verb}
+      </button>
+    );
+  });
+}
 
 function ItemCard({
   item,
   unit,
   edit,
+  unitId,
+  sheet,
   bonus = 0,
   breakable = true,
   extra = [],
-}: Props & {
+}: SheetProps & {
   item: Item;
   /** Extra uses the mech gives to Limited gear. */
   bonus?: number;
@@ -118,7 +156,12 @@ function ItemCard({
     item.kind !== "Trait" &&
     // Still offered if already marked, so it can be undone.
     (!item.tags.includes("Indestructible") || !!state.destroyed);
-  const controls = full !== undefined || item.reload || item.once || canBreak;
+  const controls =
+    full !== undefined ||
+    item.reload ||
+    item.once ||
+    canBreak ||
+    attacksOf(item).length > 0;
   // "Gear" and "Shield" are both a kind and a tag.
   const tags = item.tags.filter((t) => t !== item.kind);
   const kind = item.act && item.act !== item.kind ? item.act : undefined;
@@ -138,6 +181,7 @@ function ItemCard({
       />
       {controls && (
         <div className="buttons">
+          <RollButtons item={item} unit={unit} unitId={unitId} sheet={sheet} />
           {full !== undefined && (
             <span className="uses">
               <button
@@ -299,7 +343,7 @@ const Section = ({
   </section>
 );
 
-export function MechGear({ sheet, unit, edit }: Props & { sheet: SheetData }) {
+export function MechGear({ sheet, unit, edit, unitId }: SheetProps) {
   const weapons = sheet.mounts.flatMap((m) => m.items);
   const loading = weapons
     .filter((w) => w.reload === "loading")
@@ -312,6 +356,8 @@ export function MechGear({ sheet, unit, edit }: Props & { sheet: SheetData }) {
       item={item}
       unit={unit}
       edit={edit}
+      unitId={unitId}
+      sheet={sheet}
       bonus={unit.limited}
       extra={placed(item.id)}
     />
@@ -394,11 +440,8 @@ export function MechGear({ sheet, unit, edit }: Props & { sheet: SheetData }) {
   );
 }
 
-export function NpcFeatures({
-  sheet,
-  unit,
-  edit,
-}: Props & { sheet: SheetData }) {
+export function NpcFeatures({ sheet, unit, edit, unitId }: SheetProps) {
+  const store = useStore();
   const [rolled, setRolled] = useState("");
   const recharging = sheet.features.flatMap(({ id, name, on }) =>
     on ? [{ id, name, on }] : [],
@@ -414,10 +457,19 @@ export function NpcFeatures({
             onClick={() => {
               const roll = 1 + Math.floor(Math.random() * 6);
               const back = spent.filter((r) => roll >= r.on);
+              const result =
+                back.length > 0
+                  ? `Available again: ${back.map((r) => r.name).join(", ")}.`
+                  : "Nothing recharged.";
               edit((u) => rollRecharge(u, recharging, roll));
-              setRolled(
-                `Rolled ${roll}. ${back.length > 0 ? `Available again: ${back.map((r) => r.name).join(", ")}.` : "Nothing recharged."}`,
-              );
+              setRolled(`Rolled ${roll}. ${result}`);
+              store.roll({
+                unitId,
+                title: "Recharge",
+                kind: "recharge",
+                total: roll,
+                result,
+              });
             }}
           >
             Roll recharge
@@ -427,7 +479,14 @@ export function NpcFeatures({
       )}
       <div className="sheet">
         {sheet.features.map((f) => (
-          <ItemCard key={f.id} item={f} unit={unit} edit={edit} />
+          <ItemCard
+            key={f.id}
+            item={f}
+            unit={unit}
+            edit={edit}
+            unitId={unitId}
+            sheet={sheet}
+          />
         ))}
       </div>
     </div>
@@ -447,7 +506,10 @@ export function PilotPage({
   pilot,
   unit,
   edit,
-}: Props & { pilot: PilotSheet }) {
+  unitId,
+  sheet,
+}: SheetProps & { pilot: PilotSheet }) {
+  const open = useRoller();
   return (
     <div className="sheet">
       <div className="stack">
@@ -478,6 +540,24 @@ export function PilotPage({
           {pilot.skills.map((s) => (
             <div key={s.name} className="item">
               <Rules name={`+${s.bonus} ${s.name}`} text={s.text} />
+              <div className="buttons">
+                <button
+                  className="roll-button"
+                  aria-label={`Roll ${s.name}`}
+                  onClick={() =>
+                    open({
+                      title: s.name,
+                      kind: "check",
+                      unitId,
+                      bonus: s.bonus,
+                      mods: [],
+                      hint: "10 or more succeeds. Risky and heroic rolls may need more.",
+                    })
+                  }
+                >
+                  Roll
+                </button>
+              </div>
             </div>
           ))}
         </Section>
@@ -504,6 +584,8 @@ export function PilotPage({
               item={g}
               unit={unit}
               edit={edit}
+              unitId={unitId}
+              sheet={sheet}
               breakable={false}
             />
           ))}

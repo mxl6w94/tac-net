@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { checkRequest } from "../lancer/attacks";
 import {
   breakItems,
   COUNTDOWN,
@@ -11,6 +12,8 @@ import { SheetData } from "../lancer/sheetTypes";
 import { Choice, traumaChoices } from "../lancer/trauma";
 import { Check, Unit } from "../lancer/unit";
 import { useStore } from "../store";
+import { NO_SHEET } from "./Actions";
+import { useRoller } from "./Roller";
 
 type Edit = (fn: (u: Unit) => Unit) => void;
 const d6 = () => 1 + Math.floor(Math.random() * 6);
@@ -20,19 +23,42 @@ export function CheckCard({
   check,
   more,
   unit,
-  edit,
+  unitId,
+  edit: save,
 }: {
   check: Check;
   more: number;
   unit: Unit;
+  unitId: string;
   edit: Edit;
 }) {
+  const open = useRoller();
   const store = useStore();
   const sheet = unit.sheet ? store.sheets[unit.sheet] : undefined;
   const [rolls, setRolls] = useState<number[]>(() => Array(check.dice).fill(0));
   /** System Trauma had nothing to destroy. */
   const [direct, setDirect] = useState(false);
   const done = rolls.every((r) => r >= 1 && r <= 6);
+  /** Dice already in the log, so typed ones are added once they are acted on. */
+  const logged = useRef("");
+  const log = (dice: number[]) => {
+    if (dice.some((r) => r < 1 || r > 6) || logged.current === dice.join())
+      return;
+    logged.current = dice.join();
+    store.roll({
+      unitId,
+      title:
+        check.type === "structure" ? "Structure check" : "Overheating check",
+      kind: check.type,
+      total: Math.min(...dice),
+      detail: `${dice.length}d6, lowest: ${dice.join(", ")}`,
+      result: readCheck(check, dice).title,
+    });
+  };
+  const edit: Edit = (fn) => {
+    log(rolls);
+    save(fn);
+  };
   const outcome = !done
     ? undefined
     : direct
@@ -55,7 +81,10 @@ export function CheckCard({
         <button
           onClick={() => {
             setDirect(false);
-            setRolls(rolls.map(d6));
+            const dice = rolls.map(d6);
+            setRolls(dice);
+            logged.current = "";
+            log(dice);
           }}
         >
           Roll
@@ -88,12 +117,37 @@ export function CheckCard({
           sheet={sheet}
           edit={edit}
           onNothing={() => setDirect(true)}
+          onRoll={(n) =>
+            store.roll({
+              unitId,
+              title: "System Trauma",
+              kind: "structure",
+              total: n,
+              result: n <= 3 ? "Weapons on one mount" : "One system",
+            })
+          }
         />
       )}
       <div className="buttons">
         {next === "destroyed" && (
           <button className="danger" onClick={() => edit((u) => destroy(u))}>
             Mark destroyed
+          </button>
+        )}
+        {(next === "hull" || next === "engineering") && (
+          <button
+            onClick={() =>
+              open(
+                checkRequest(
+                  unit,
+                  unitId,
+                  sheet ?? NO_SHEET,
+                  next === "hull" ? "hull" : "eng",
+                ),
+              )
+            }
+          >
+            Roll {next === "hull" ? "Hull" : "Engineering"}
           </button>
         )}
         {next === "hull" && (
@@ -142,12 +196,14 @@ function Trauma({
   sheet,
   edit,
   onNothing,
+  onRoll,
 }: {
   check: Check;
   unit: Unit;
   sheet?: SheetData;
   edit: Edit;
   onNothing: () => void;
+  onRoll: (n: number) => void;
 }) {
   const [roll, setRoll] = useState(0);
   if (!sheet)
@@ -165,7 +221,15 @@ function Trauma({
   return (
     <div className="stack">
       <div className="buttons">
-        <button onClick={() => setRoll(d6())}>Roll 1d6</button>
+        <button
+          onClick={() => {
+            const n = d6();
+            setRoll(n);
+            onRoll(n);
+          }}
+        >
+          Roll 1d6
+        </button>
         <input
           className="num"
           aria-label="System Trauma die"

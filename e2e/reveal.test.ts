@@ -36,6 +36,7 @@ it("players see only what the GM revealed, on that NPC only", async () => {
   expect(ana.labels("Witch A")).toEqual([]);
 
   const menu = await ana.menu("Witch A");
+  await menu.getByText("Witch A").waitFor();
   const text = () => menu.locator("body").innerText();
   expect(await text()).toContain("Witch A");
   expect(await text()).not.toMatch(

@@ -1,5 +1,6 @@
 import { createContext, useContext } from "react";
 import type { SheetData } from "./lancer/sheetTypes";
+import type { LogEntry, Rolled } from "./lancer/log";
 import type { Entry } from "./roster";
 import { endRound, isActive, reopenRound } from "./lancer/rules";
 import { Clock } from "./lancer/timers";
@@ -29,6 +30,10 @@ export interface Store {
   sheets: Record<string, SheetData>;
   selection: string[];
   combat: Combat;
+  /** Everyone's rolls, newest last. */
+  log: LogEntry[];
+  /** Put a roll in everyone's log. */
+  roll(rolled: Rolled): void;
   /** Change a unit using its latest saved state. Return undefined to remove it. */
   update(
     ids: string[],
