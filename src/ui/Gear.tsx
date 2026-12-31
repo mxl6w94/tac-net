@@ -2,7 +2,7 @@ import { useState } from "react";
 import { attackRequest, attacksOf, placeOf } from "../lancer/attacks";
 import { newId } from "../lancer/effects";
 import { MAX_NOTE, RESERVES } from "../lancer/reserves";
-import { editGear, reloadAll, rollRecharge } from "../lancer/rules";
+import { editGear, reloadAll } from "../lancer/rules";
 import {
   Bonus,
   Entry,
@@ -15,6 +15,8 @@ import { usesMax } from "../lancer/trauma";
 import { useStore } from "../store";
 import { change, Reserve, Unit } from "../lancer/unit";
 import { NumberInput } from "./NumberInput";
+import { CountersFor } from "./Counters";
+import { Recharge } from "./Recharge";
 import { useRoller } from "./Roller";
 import { Edit, Gauge } from "./UnitMenu";
 
@@ -174,6 +176,7 @@ function ItemCard({
           .join(" · ")}
         text={item.text}
       />
+      <CountersFor of={id} sheet={sheet} unit={unit} edit={edit} />
       <Badges
         bonuses={[...(item.mods ?? []), ...extra]}
         unit={unit}
@@ -290,6 +293,7 @@ function BonusCard({
   return (
     <div className="item">
       <Rules {...b} />
+      <CountersFor of={b.name} sheet={sheet} unit={unit} edit={edit} />
       {b.pick && (
         <label>
           {b.pick === "weapon" ? "On weapon" : "On mount"}
@@ -398,6 +402,12 @@ export function MechGear({ sheet, unit, edit, unitId }: SheetProps) {
                 note={core.activation}
                 text={core.active}
               />
+              <CountersFor
+                of={core.name}
+                sheet={sheet}
+                unit={unit}
+                edit={edit}
+              />
               <div className="buttons">
                 <button
                   aria-pressed={unit.coreSpent}
@@ -441,42 +451,9 @@ export function MechGear({ sheet, unit, edit, unitId }: SheetProps) {
 }
 
 export function NpcFeatures({ sheet, unit, edit, unitId }: SheetProps) {
-  const store = useStore();
-  const [rolled, setRolled] = useState("");
-  const recharging = sheet.features.flatMap(({ id, name, on }) =>
-    on ? [{ id, name, on }] : [],
-  );
-  const spent = recharging.filter((r) => unit.gear[r.id]?.spent);
   return (
     <div className="stack">
-      {recharging.length > 0 && (
-        <div className="buttons">
-          <button
-            disabled={spent.length === 0}
-            title="At the start of its turn: one d6 for everything"
-            onClick={() => {
-              const roll = 1 + Math.floor(Math.random() * 6);
-              const back = spent.filter((r) => roll >= r.on);
-              const result =
-                back.length > 0
-                  ? `Available again: ${back.map((r) => r.name).join(", ")}.`
-                  : "Nothing recharged.";
-              edit((u) => rollRecharge(u, recharging, roll));
-              setRolled(`Rolled ${roll}. ${result}`);
-              store.roll({
-                unitId,
-                title: "Recharge",
-                kind: "recharge",
-                total: roll,
-                result,
-              });
-            }}
-          >
-            Roll recharge
-          </button>
-          <span role="status">{rolled}</span>
-        </div>
-      )}
+      <Recharge unit={unit} unitId={unitId} sheet={sheet} edit={edit} />
       <div className="sheet">
         {sheet.features.map((f) => (
           <ItemCard
@@ -574,6 +551,7 @@ export function PilotPage({
                   .map((r) => (r.name ? `${r.name}: ${r.text}` : r.text))
                   .join("\n")}
               />
+              <CountersFor of={t.name} sheet={sheet} unit={unit} edit={edit} />
             </div>
           ))}
         </Section>

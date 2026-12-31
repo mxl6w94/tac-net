@@ -715,3 +715,39 @@ nav.tabs-2 button {
 .skills small {
   display: block;
 }
+
+/* Turns and counters */
+.pips {
+  display: flex;
+  gap: 4px;
+}
+.pip {
+  flex: 1;
+  padding: 4px 2px;
+  font-size: 12px;
+}
+.pip[aria-pressed="true"] {
+  background: transparent;
+  color: var(--soft);
+  border-color: var(--line);
+  text-decoration: line-through;
+}
+.counter,
+.counter-line {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.counter,
+.counter > span:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.spent > summary strong {
+  color: var(--soft);
+}
+.card ul {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+}

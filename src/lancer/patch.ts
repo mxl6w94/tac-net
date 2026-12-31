@@ -17,7 +17,7 @@ export interface UnitPatch {
 }
 
 /** Lists whose entries have an "id", and tables of entries by key. */
-const LISTS = ["effects", "checks", "reserves"] as const;
+const LISTS = ["effects", "checks", "reserves", "custom"] as const;
 const TABLES = ["gear", "picks", "marks", "counters"] as const;
 
 const same = (a: unknown, b: unknown) =>

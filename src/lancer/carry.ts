@@ -1,3 +1,4 @@
+import type { Counter } from "./sheetTypes";
 import { change, GearState, Reserve, Unit } from "./unit";
 
 /**
@@ -19,6 +20,10 @@ export interface Carried {
   destroyed?: true;
   picks?: Record<string, string>;
   gear?: Record<string, GearState>;
+  counters?: Record<string, number>;
+  custom?: Counter[];
+  /** Overcharges since the last Full repair. */
+  over?: number;
   reserves?: Reserve[];
 }
 /** By Unit.link. */
@@ -53,6 +58,19 @@ export function carriedOf(u: Unit): Omit<Carried, "t"> {
     ...(u.destroyed && { destroyed: true as const }),
     ...(Object.keys(u.picks).length > 0 && { picks: u.picks }),
     ...(Object.keys(gear).length > 0 && { gear }),
+    ...(Object.keys(u.counters).length > 0 && {
+      counters: Object.fromEntries(Object.entries(u.counters).sort()),
+    }),
+    ...(u.custom.length > 0 && {
+      custom: u.custom.map(({ id, name, min, max, start }) => ({
+        id,
+        name,
+        min,
+        max,
+        start,
+      })),
+    }),
+    ...(u.overcharge > 0 && { over: u.overcharge }),
     ...(u.reserves.length > 0 && {
       reserves: u.reserves.map(({ id, name, note, used }) => ({
         id,
@@ -94,6 +112,9 @@ export function applyCarried(
     destroyed: !!c.destroyed,
     picks: c.picks ?? {},
     gear: c.gear ?? {},
+    counters: c.counters ?? {},
+    custom: c.custom ?? [],
+    overcharge: c.over ?? 0,
     reserves: [...saved, ...extra],
   };
   if (sameState(u, { ...u, ...patch })) return u;

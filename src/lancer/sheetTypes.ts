@@ -6,6 +6,27 @@ export interface Entry {
   name: string;
   text: string;
 }
+/** Something to count, from COMP/CON or made by the player. */
+export interface Counter {
+  id: string;
+  name: string;
+  min: number;
+  max: number;
+  start: number;
+  /** What it belongs to: an item's ID, or a talent's or trait's name. */
+  of?: string;
+  /** Goes back to the start when a scene ends, or after a rest. */
+  scene?: true;
+  rest?: true;
+}
+/** An action that something on the sheet gives. */
+export interface SheetAction {
+  name: string;
+  /** Quick, Protocol, Reaction and so on. */
+  type: string;
+  /** The item's ID, or the talent's or trait's name. */
+  of: string;
+}
 /** A core bonus, frame trait and so on. */
 export interface Bonus extends Entry {
   /** Missing on sheets imported before 0.5. */
@@ -71,6 +92,9 @@ export interface SheetData {
   bonuses: Bonus[];
   /** NPCs have one list of features instead of all the above. */
   features: Item[];
+  /** Missing on sheets imported before 0.7. */
+  counters?: Counter[];
+  actions?: SheetAction[];
   /** Special effects its abilities can put on others. */
   effects?: Entry[];
 }

@@ -1,4 +1,5 @@
 import { Effect, newId } from "./effects";
+import type { Counter } from "./sheetTypes";
 
 /** The combat state of one mech or NPC. This is stored on its token and is the only copy of these numbers. */
 export type DamageType = "kinetic" | "energy" | "explosive" | "burn" | "heat";
@@ -35,6 +36,19 @@ export interface Reserve {
   used: boolean;
 }
 
+/** What was done on one turn. A new turn has a new number, so it starts empty. */
+export interface Turn {
+  /** Unit.started when this was written. */
+  n: number;
+  move?: boolean;
+  /** Quick actions taken. */
+  quick: number;
+  full?: boolean;
+  over?: boolean;
+  /** IDs of the actions taken. */
+  used: string[];
+}
+
 /** Everything that undo restores. */
 export interface UnitState {
   hp: number;
@@ -66,6 +80,13 @@ export interface UnitState {
   picks: Record<string, string>;
   /** When a 1/round or 1/turn ability was last used. See marks.ts. */
   marks: Record<string, string>;
+  /** Counters that are not at their starting value, by ID. */
+  counters: Record<string, number>;
+  /** Counters the player made. */
+  custom: Counter[];
+  /** Times overcharged since the last Full repair, up to 3. */
+  overcharge: number;
+  turn?: Turn;
 }
 
 /** What the GM has shown the players about an NPC. */
@@ -174,6 +195,9 @@ export function blankUnit(): Unit {
     meltdown: "",
     picks: {},
     marks: {},
+    counters: {},
+    custom: [],
+    overcharge: 0,
     reveal: {},
     acted: 0,
     started: 0,
@@ -223,6 +247,10 @@ export function snapshot(u: Unit): UnitState {
     meltdown: u.meltdown,
     picks: { ...u.picks },
     marks: { ...u.marks },
+    counters: { ...u.counters },
+    custom: u.custom.map((c) => ({ ...c })),
+    overcharge: u.overcharge,
+    turn: u.turn && { ...u.turn, used: [...u.turn.used] },
   };
 }
 

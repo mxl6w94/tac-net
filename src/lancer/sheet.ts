@@ -1,10 +1,19 @@
 import type { Attack } from "./attacks";
+import { readCounters } from "./counters";
 import { damageType, DamagePart, readFormula } from "./dice";
 import { plain } from "./effects";
 import { Kind, Library, nameFromId } from "./library";
 import { readOnce } from "./marks";
 import { RESERVES, shorten } from "./reserves";
-import { Bonus, Entry, Item, PilotSheet, SheetData } from "./sheetTypes";
+import {
+  Bonus,
+  Counter,
+  Entry,
+  Item,
+  PilotSheet,
+  SheetAction,
+  SheetData,
+} from "./sheetTypes";
 import { Reserve } from "./unit";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -278,7 +287,11 @@ function toItem(ref: Any, kind: Kind, lib: Library, tier = 1): Item {
   };
 }
 
-function toMounts(loadout: Any, lib: Library): SheetData["mounts"] {
+/** Mounts while they are being read, with the raw data of each weapon. */
+type Mount = Omit<SheetData["mounts"][number], "items"> & {
+  items: (Item & { source?: Any })[];
+};
+function toMounts(loadout: Any, lib: Library): Mount[] {
   const named: [string, Any][] = [
     ...list(loadout?.mounts).map((m): [string, Any] => [m.mount_type, m]),
     ["Improved armament", loadout?.improved_armament],
@@ -304,7 +317,10 @@ function toMounts(loadout: Any, lib: Library): SheetData["mounts"] {
     return [
       {
         name,
-        items: weapons.map((w) => toItem(w, "weapons", lib)),
+        items: weapons.map((w) => ({
+          ...toItem(w, "weapons", lib),
+          source: lib.get("weapons", w),
+        })),
         ...(bonuses.length > 0 && { bonuses }),
       },
     ];
@@ -315,7 +331,7 @@ function toMounts(loadout: Any, lib: Library): SheetData["mounts"] {
  * Core bonuses, with where each one was put. COMP/CON keeps them on the mount,
  * even the ones that belong to a single weapon.
  */
-function placeBonuses(bonuses: Bonus[], mounts: SheetData["mounts"]): Bonus[] {
+function placeBonuses(bonuses: Bonus[], mounts: Mount[]): Bonus[] {
   const all = [...bonuses];
   mounts.forEach((mount, i) => {
     for (const b of mount.bonuses ?? []) {
@@ -328,9 +344,12 @@ function placeBonuses(bonuses: Bonus[], mounts: SheetData["mounts"]): Bonus[] {
   });
   return all;
 }
-/** The mounts no longer need their own copies. */
-const bare = (mounts: SheetData["mounts"]) =>
-  mounts.map(({ name, items }) => ({ name, items }));
+/** Without what was only needed while reading. */
+const bare = (mounts: Mount[]): SheetData["mounts"] =>
+  mounts.map(({ name, items }) => ({
+    name,
+    items: items.map(({ source: _source, ...item }) => item),
+  }));
 
 /** Special effects named anywhere in the data, such as "Blinded". */
 export function specialEffects(raw: Any): Entry[] {
@@ -402,6 +421,31 @@ function toPilot(pilot: Any, grit: number, lib: Library): PilotSheet {
   };
 }
 
+/** The actions something gives, with those of what it deploys. */
+function actionsOf(data: Any, of: string, fallback = ""): SheetAction[] {
+  if (!data) return [];
+  const own = list(data.actions)
+    .filter((a) => a.activation && a.activation !== "None")
+    .map((a) => ({
+      name: String(a.name || fallback),
+      type: String(a.activation),
+      of,
+    }));
+  const deploy = list(data.deployables).flatMap((d) => [
+    ...(d.activation
+      ? [
+          {
+            name: `Deploy ${d.name ?? fallback}`,
+            type: String(d.activation),
+            of,
+          },
+        ]
+      : []),
+    ...actionsOf({ actions: d.actions }, of, d.name ?? fallback),
+  ]);
+  return [...own, ...deploy];
+}
+
 const nameFromBackground = (b: Any): string => {
   const text = typeof b === "string" ? b : (b?.data?.name ?? b?.name ?? "");
   return /^pbg_/.test(text) ? nameFromId(text) : text;
@@ -437,12 +481,69 @@ export function pilotSheet({
 }): SheetData {
   const core = frame?.core_system;
   const mounts = toMounts(loadout, lib);
+  const systems = [
+    ...list(loadout?.systems),
+    ...list(loadout?.integratedSystems),
+  ].filter((s) => s.id);
+  const keyOf = (ref: Any) =>
+    ref.instanceId ? String(ref.instanceId).slice(0, 8) : String(ref.id);
+  /** Everything that can have actions or counters, and the name to file it under. */
+  const sources: { data: Any; of: string; name: string; rank?: number }[] = [
+    ...list(pilot.talents).flatMap((t) => {
+      const data = lib.get("talents", t);
+      const rank = Number(t.rank) || 1;
+      return list(data?.ranks)
+        .slice(0, rank)
+        .map((r) => ({ data: r, of: data.name, name: r.name, rank }));
+    }),
+    ...list(frame?.traits).map((t) => ({ data: t, of: t.name, name: t.name })),
+    ...(core
+      ? [
+          {
+            data: { counters: frame.counters },
+            of: core.name,
+            name: core.name,
+          },
+          {
+            data: { counters: core.counters, actions: core.passive_actions },
+            of: core.name,
+            name: core.passive_name ?? core.name,
+          },
+        ]
+      : []),
+    ...systems.map((s) => {
+      const data = lib.get("systems", s);
+      return { data, of: keyOf(s), name: data?.name ?? "" };
+    }),
+    ...mounts.flatMap((m) =>
+      m.items.map((i) => ({ data: i.source, of: i.id, name: i.name })),
+    ),
+    ...coreBonuses.map(([, data]) => ({
+      data,
+      of: data?.name ?? "",
+      name: data?.name ?? "",
+    })),
+  ];
+  const counters = new Map<string, Counter>();
+  for (const s of sources)
+    for (const c of [
+      ...list(s.data?.counters),
+      ...list(s.data?.deployables).flatMap((d) => list(d.counters)),
+    ])
+      for (const read of readCounters(
+        [c],
+        s.of,
+        plain(JSON.stringify(s.data)),
+        s.rank,
+      ))
+        // A higher rank replaces the counter of the one before.
+        counters.set(read.id, read);
   return {
     pilot: toPilot(pilot, grit, lib),
     mounts: bare(mounts),
-    systems: [...list(loadout?.systems), ...list(loadout?.integratedSystems)]
-      .filter((s) => s.id)
-      .map((s) => toItem(s, "systems", lib)),
+    counters: [...counters.values()],
+    actions: sources.flatMap((s) => actionsOf(s.data, s.of, s.name)),
+    systems: systems.map((s) => toItem(s, "systems", lib)),
     traits: list(frame?.traits).map(trait),
     core: core && {
       name: core.name,
@@ -480,6 +581,16 @@ export const npcSheet = (
   systems: [],
   traits: [],
   bonuses: [],
+  actions: features.flatMap((f) => {
+    const ref = { ...f, id: f.id ?? f.data?.id };
+    const data = ref.id && lib.get("npc_features", ref);
+    if (!data) return [];
+    const of = String(ref.instanceId ?? "").slice(0, 8) || String(ref.id);
+    const found = actionsOf(data, of, data.name);
+    return found.length > 0 || data.type !== "Reaction"
+      ? found
+      : [{ name: String(data.name), type: "Reaction", of }];
+  }),
   features: features
     .map((f) => ({ ...f, id: f.id ?? f.data?.id }))
     .filter((f) => f.id)

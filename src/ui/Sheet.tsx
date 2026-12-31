@@ -3,6 +3,7 @@ import { NumberKey, change, Unit } from "../lancer/unit";
 import { isBench } from "../roster";
 import { sees, seesAny, Token, useStore } from "../store";
 import { SkillButtons } from "./Actions";
+import { CounterList } from "./Counters";
 import { FreeRoller, RollLog } from "./Dice";
 import { MechGear, NpcFeatures, PilotPage } from "./Gear";
 import { NumberInput } from "./NumberInput";
@@ -126,6 +127,11 @@ function Pages({
             <Portraits unit={unit} fallback={token.image} />
             {sees(store, token, "stats") && (
               <SheetStats unit={unit} edit={edit} unitId={token.id} />
+            )}
+            {(store.role === "GM" ||
+              unit.kind === "pc" ||
+              sees(store, token, "features")) && (
+              <CounterList unit={unit} edit={edit} sheet={sheet} />
             )}
             {!isBench(token.id) && (
               <button onClick={() => store.select(token.id)}>

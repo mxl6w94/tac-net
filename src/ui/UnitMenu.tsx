@@ -7,6 +7,7 @@ import {
   destroy,
   fullRepair,
   inDangerZone,
+  isActive,
   isDestroyed,
   isMeltingDown,
   loseOne,
@@ -26,7 +27,7 @@ import {
 import { isBench, useRoster } from "../roster";
 import { canSee, sees, seesAny, Token, useStore } from "../store";
 import { checkRequest } from "../lancer/attacks";
-import { ActionList, SkillButtons, useSheetOf } from "./Actions";
+import { ActionList, NO_SHEET, SkillButtons, useSheetOf } from "./Actions";
 import { CheckCard } from "./Checks";
 import {
   EffectList,
@@ -34,7 +35,9 @@ import {
   ExpiredEffects,
   LockOnReminder,
 } from "./Effects";
+import { CounterList } from "./Counters";
 import { NumberInput } from "./NumberInput";
+import { Overcharge, RestButtons, TurnTracker } from "./Turn";
 import { RevealControls } from "./Reveal";
 import { RollerProvider, useRoller } from "./Roller";
 import { damageText } from "../lancer/log";
@@ -119,6 +122,8 @@ export function UnitEditor({
   const tab = tabs.includes(picked) ? picked : tabs[0];
   /** Players may change what they see of an NPC, but not what it is. */
   const owner = isGm || !isNpc;
+  const canAct = owner || sees(store, token, "features");
+  const sheet = store.sheets[unit.sheet ?? ""];
   return (
     <div className="stack">
       <header>
@@ -214,6 +219,17 @@ export function UnitEditor({
       )}
 
       {!isBench(token.id) && <TurnButton token={token} wide />}
+      {canAct && (
+        <TurnTracker
+          unit={unit}
+          unitId={token.id}
+          edit={edit}
+          sheet={sheet ?? NO_SHEET}
+        />
+      )}
+      {!isNpc && isActive(unit) && (
+        <Overcharge unit={unit} unitId={token.id} edit={edit} />
+      )}
       {!inSheet && store.openSheet && seesAny(store, token) && (
         <button onClick={() => store.openSheet!(token.id)}>
           Open character sheet
@@ -230,7 +246,9 @@ export function UnitEditor({
       </nav>
       {tab === "Damage" && <DamageTab unit={unit} edit={edit} />}
       {tab === "Effects" && <EffectsTab unit={unit} edit={edit} open={stats} />}
-      {tab === "Actions" && <ActionList unit={unit} unitId={token.id} />}
+      {tab === "Actions" && (
+        <ActionList unit={unit} unitId={token.id} edit={edit} canAct={canAct} />
+      )}
       {tab === "Stats" && !inSheet && (
         <SkillButtons unit={unit} unitId={token.id} />
       )}
@@ -242,6 +260,12 @@ export function UnitEditor({
           vitals={vitals}
           remove={isBench(token.id) ? undefined : remove}
         />
+      )}
+      {tab === "Stats" && !inSheet && canAct && (
+        <CounterList unit={unit} edit={edit} sheet={sheet} />
+      )}
+      {owner && tab === "Stats" && (
+        <RestButtons unit={unit} edit={edit} sheet={sheet} />
       )}
       {owner && <ResetButton edit={edit} />}
     </div>

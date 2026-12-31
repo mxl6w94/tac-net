@@ -308,3 +308,4 @@ export function commonAttack(id: string, unit: Unit): Attack | undefined {
       };
   }
 }
+export const isTechAction = (type: string) => /tech|invade/i.test(type);

@@ -386,6 +386,9 @@ const repaired = (u: Unit): Partial<Unit> => ({
   destroyed: false,
   meltdown: "",
   marks: {},
+  counters: {},
+  overcharge: 0,
+  turn: undefined,
 });
 
 export const fullRepair = (unit: Unit): Unit =>
@@ -476,7 +479,15 @@ export const startTurn = (u: Unit): Unit =>
 export const endTurn = (u: Unit): Unit =>
   u.started > u.ended ? { ...u, ended: u.started, acted: u.acted + 1 } : u;
 /** The turn was started by mistake. */
-export const cancelTurn = (u: Unit): Unit => ({ ...u, started: u.ended });
+export const cancelTurn = (u: Unit): Unit => ({
+  ...u,
+  started: u.ended,
+  turn: undefined,
+  // The next turn gets this one's number, so forget what was used on it.
+  marks: Object.fromEntries(
+    Object.entries(u.marks).filter(([, v]) => v !== `t${u.started}`),
+  ),
+});
 export const takeBackTurn = (u: Unit): Unit =>
   u.acted > 0 && u.started === u.ended
     ? { ...u, acted: u.acted - 1, started: u.started - 1, ended: u.ended - 1 }

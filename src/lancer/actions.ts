@@ -1,6 +1,7 @@
 import data from "@massif/lancer-data/lib/actions.json";
 import { plain } from "./effects";
 import { Once, readOnce } from "./marks";
+import { Item, SheetData } from "./sheetTypes";
 import { Unit } from "./unit";
 
 export interface Action {
@@ -86,6 +87,64 @@ export function commonActions(
 ): Action[] {
   const list = unit.kind === "npc" ? NPC : body === "pilot" ? PILOT : MECH;
   return [...list].sort((a, b) => byType(a.type, b.type));
+}
+
+/** An action, with what it comes from if not everyone has it. */
+export type FoundAction = Action & { from?: string; item?: Item };
+
+/** The common ones and everything this unit's own gear, talents and frame give. */
+export function allActions(
+  unit: Unit,
+  sheet: SheetData,
+  body: Body = "mech",
+): FoundAction[] {
+  const items = [
+    ...sheet.mounts.flatMap((m) => m.items),
+    ...sheet.systems,
+    ...sheet.features,
+  ];
+  const texts = [
+    ...(sheet.pilot?.talents ?? []).map((t) => ({
+      name: t.name,
+      text: t.ranks.map((r) => `${r.name}: ${r.text}`).join("\n"),
+    })),
+    ...sheet.traits,
+    ...sheet.bonuses,
+    ...(sheet.core
+      ? [{ name: sheet.core.name, text: sheet.core.passive }]
+      : []),
+  ];
+  // Sheets from before 0.7 only know the first action of each item.
+  const own =
+    sheet.actions ??
+    items.flatMap((i) =>
+      i.act ? [{ name: i.name, type: i.act, of: i.id }] : [],
+    );
+  const special = own.map((a): FoundAction => {
+    const item = items.find((i) => i.id === a.of);
+    return {
+      id: `${a.of}:${a.name}`,
+      name: a.name,
+      type: a.type,
+      from: item?.name ?? a.of,
+      text: item?.text ?? texts.find((t) => t.name === a.of)?.text ?? "",
+      item,
+    };
+  });
+  const { core } = sheet;
+  if (core?.activeName)
+    special.push({
+      id: "core",
+      name: core.activeName,
+      type: core.activation || "Free",
+      from: unit.coreSpent ? "Core power, already used" : "Core power",
+      text: core.active,
+    });
+  // Several talents can repeat an action's name, but each needs its own key.
+  const seen = new Set<string>();
+  return [...commonActions(unit, body), ...(body === "mech" ? special : [])]
+    .filter((a) => !seen.has(a.id) && seen.add(a.id))
+    .sort((a, b) => byType(a.type, b.type));
 }
 
 export function searchActions<A extends Action>(all: A[], query: string): A[] {

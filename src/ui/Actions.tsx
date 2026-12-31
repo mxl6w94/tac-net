@@ -1,17 +1,37 @@
 import { useState } from "react";
-import { Action, Body, commonActions, searchActions } from "../lancer/actions";
 import {
+  allActions,
+  Body,
+  commonActions,
+  FoundAction,
+  searchActions,
+} from "../lancer/actions";
+import {
+  Attack,
   attackRequest,
+  attacksOf,
   checkRequest,
   commonAttack,
+  isTechAction,
   Skill,
   SKILL_NAMES,
 } from "../lancer/attacks";
 import { signed } from "../lancer/dice";
-import { SheetData } from "../lancer/sheetTypes";
+import { selfEffects } from "../lancer/selfEffects";
+import { Item, SheetData } from "../lancer/sheetTypes";
+import {
+  costOf,
+  isUsed,
+  spendWeapon,
+  takeAction,
+  warnings,
+} from "../lancer/turn";
 import { Unit } from "../lancer/unit";
 import { useStore } from "../store";
 import { useRoller } from "./Roller";
+import { Overcharge, StabilizeForm } from "./Turn";
+
+type Edit = (fn: (u: Unit) => Unit) => void;
 
 export const NO_SHEET: SheetData = {
   mounts: [],
@@ -44,11 +64,26 @@ export function SkillButtons({ unit, unitId }: { unit: Unit; unitId: string }) {
   );
 }
 
-/** Every action anyone can take, with its rules. */
-export function ActionList({ unit, unitId }: { unit: Unit; unitId: string }) {
+/** Every action this unit can take, with its rules. */
+export function ActionList({
+  unit,
+  unitId,
+  edit,
+  canAct,
+}: {
+  unit: Unit;
+  unitId: string;
+  edit: Edit;
+  /** False for players looking at an NPC whose abilities are secret. */
+  canAct: boolean;
+}) {
   const [query, setQuery] = useState("");
   const [body, setBody] = useState<Body>("mech");
-  const found = searchActions(commonActions(unit, body), query);
+  const sheet = useSheetOf(unit);
+  const all: FoundAction[] = canAct
+    ? allActions(unit, sheet, body)
+    : commonActions(unit, body);
+  const found = searchActions(all, query);
   const groups = [...new Set(found.map((a) => a.type))];
   return (
     <div className="stack">
@@ -82,11 +117,14 @@ export function ActionList({ unit, unitId }: { unit: Unit; unitId: string }) {
             {found
               .filter((a) => a.type === type)
               .map((a) => (
-                <ActionRules
+                <ActionCard
                   key={a.id}
                   action={a}
                   unit={unit}
                   unitId={unitId}
+                  sheet={sheet}
+                  edit={edit}
+                  canAct={canAct}
                 />
               ))}
           </div>
@@ -97,44 +135,130 @@ export function ActionList({ unit, unitId }: { unit: Unit; unitId: string }) {
   );
 }
 
-export function ActionRules({
+/** Actions that are an attack with weapons the unit has. */
+const WITH_WEAPON = /^act_(skirmish|barrage|overwatch(_npc)?)$/;
+
+function ActionCard({
   action: a,
   unit,
   unitId,
+  sheet,
+  edit,
+  canAct,
 }: {
-  action: Action;
+  action: FoundAction;
   unit: Unit;
   unitId: string;
+  sheet: SheetData;
+  edit: Edit;
+  canAct: boolean;
 }) {
   const open = useRoller();
-  const sheet = useSheetOf(unit);
   const { round } = useStore().combat;
-  const attack = commonAttack(a.id, unit);
+  const used = isUsed(unit, a);
+  const warn = canAct ? warnings(unit, a, a.item) : [];
+  const roll = (item: Item, attack: Attack) =>
+    open(attackRequest(unit, unitId, sheet, item, attack, round));
+  const weapons = (
+    a.id === "act_fight"
+      ? (sheet.pilot?.gear ?? [])
+      : WITH_WEAPON.test(a.id)
+        ? [
+            ...sheet.mounts.flatMap((m) => m.items),
+            ...sheet.features.filter((f) => f.kind?.includes("Weapon")),
+          ]
+        : []
+  ).flatMap((item) =>
+    attacksOf(item)
+      .filter((x) => x.type === "melee" || x.type === "ranged")
+      .map((attack) => ({ item, attack })),
+  );
+  const plain: Item = { id: a.id, name: a.name, text: "", tags: [] };
+  const own = a.item ? attacksOf(a.item) : [];
+  const attack =
+    commonAttack(a.id, unit) ??
+    own.find((x) => x.name === a.name) ??
+    (own.length === 1 &&
+    (own[0].type === "none" || own[0].type !== "tech" || isTechAction(a.type))
+      ? own[0]
+      : undefined);
+  const label = [
+    used ? "Use again" : "Use",
+    attack && (attack.type === "none" ? "and roll damage" : "and roll"),
+  ]
+    .filter(Boolean)
+    .join(" ");
   return (
-    <details className="rules item">
+    <details className={`rules item ${used ? "spent" : ""}`}>
       <summary>
         <strong>{a.name}</strong>
-        {a.terse && <small>{a.terse}</small>}
+        {used && <em> used</em>}
+        {(a.from || a.terse) && <small>{a.from ?? a.terse}</small>}
       </summary>
       <p>{a.text}</p>
-      {attack && (
-        <button
-          className="roll-button"
-          onClick={() =>
-            open(
-              attackRequest(
-                unit,
-                unitId,
-                sheet,
-                { id: a.id, name: a.name, text: "", tags: [] },
-                attack,
-                round,
-              ),
-            )
-          }
-        >
-          {attack.type === "tech" ? "Tech attack" : "Attack"}
-        </button>
+      {canAct && (
+        <div className="stack tight">
+          {warn.length > 0 && a.id !== "act_overcharge" && (
+            <small className="warn" role="note">
+              {warn.join(" ")}
+            </small>
+          )}
+          {a.id === "act_overcharge" ? (
+            <Overcharge unit={unit} unitId={unitId} edit={edit} />
+          ) : /^act_stabilize/.test(a.id) ? (
+            <StabilizeForm unit={unit} edit={edit} sheet={sheet} action={a} />
+          ) : (
+            <div className="buttons">
+              {weapons.map(({ item, attack: x }) => {
+                const name = x.name ? `${item.name} (${x.name})` : item.name;
+                const gear = unit.gear[item.id];
+                return (
+                  <button
+                    key={name + item.id}
+                    className="roll-button"
+                    aria-label={`${a.name} with ${name}`}
+                    onClick={() => {
+                      // The second weapon of one attack is not a second action.
+                      edit((u) =>
+                        isUsed(u, a)
+                          ? spendWeapon(u, item)
+                          : takeAction(u, a, item),
+                      );
+                      roll(item, x);
+                    }}
+                  >
+                    {name}
+                    {gear?.destroyed
+                      ? " (destroyed)"
+                      : gear?.spent
+                        ? " (not ready)"
+                        : a.id !== "act_barrage" &&
+                            item.kind?.includes("Superheavy")
+                          ? " (Barrage only)"
+                          : ""}
+                  </button>
+                );
+              })}
+              <button
+                aria-label={`${label}: ${a.name}`}
+                onClick={() => {
+                  edit((u) =>
+                    takeAction(u, a, a.item, {
+                      ...selfEffects(u, a.id),
+                      ...(a.id === "core" && { coreSpent: true }),
+                    }),
+                  );
+                  if (attack) roll(a.item ?? plain, attack);
+                }}
+              >
+                {label}
+              </button>
+              {costOf(a.type) === "free" && !used && (
+                <small className="or">Costs no action</small>
+              )}
+            </div>
+          )}
+        </div>
       )}
     </details>
   );

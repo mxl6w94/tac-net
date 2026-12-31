@@ -10,7 +10,9 @@ A Lancer combat tracker for [Owlbear Rodeo](https://www.owlbear.rodeo). Mech sta
 - The GM reveals each NPC piece by piece
 - COMP/CON content packs (.lcp), kept in your browser
 - Structure and overheating checks
-- Rounds and "acted" markers
+- Rounds and turns: move, quick and full actions, reactions and overcharge, with every action the unit has. It warns about the limits but never blocks
+- Counters from talents, frames and systems, and your own
+- Rest and End scene (beta)
 
 ## Install
 

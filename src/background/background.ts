@@ -102,6 +102,10 @@ function drawKey(item: Image, unit: Unit, dpi: number) {
     reserves: _reserves,
     picks: _picks,
     marks: _marks,
+    counters: _counters,
+    custom: _custom,
+    overcharge: _overcharge,
+    turn: _turn,
     ...shown
   } = unit;
   return JSON.stringify([
