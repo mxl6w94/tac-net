@@ -1,8 +1,8 @@
 import OBR from "@owlbear-rodeo/sdk";
 import { SheetData } from "../lancer/sheetTypes";
+import { applyPatch, UnitPatch } from "../lancer/patch";
 import { Unit } from "../lancer/unit";
 import { allSheets, benchOf, loadRoster, onRosterChange } from "../roster";
-import { loadShowNpcs, onSettingsChange, saveShowNpcs } from "../settings";
 import { Combat, Token } from "../store";
 import { toCarried } from "./carrySync";
 import {
@@ -28,15 +28,13 @@ export interface SharedState {
   sheets: Record<string, SheetData>;
   selection: string[];
   combat: Combat;
-  showNpcs: boolean;
 }
 export type ToHub =
   | { tacnet: "hello" }
-  | { tacnet: "units"; units: [string, Unit | null][] }
+  | { tacnet: "units"; units: [string, UnitPatch | null][] }
   | { tacnet: "roster"; unit: Unit }
   | { tacnet: "combat"; combat: Combat }
-  | { tacnet: "select"; id: string }
-  | { tacnet: "showNpcs"; show: boolean };
+  | { tacnet: "select"; id: string };
 export type FromHub = { tacnet: "state"; state: SharedState };
 
 /** How often a pop-out says it is still there. */
@@ -64,7 +62,6 @@ async function readState(): Promise<SharedState> {
     bench: benchOf(roster, tokens, toCarried(room)),
     sheets: allSheets(roster, toSheets(metadata)),
     combat: toCombat(metadata),
-    showNpcs: loadShowNpcs(),
   };
 }
 
@@ -77,10 +74,17 @@ export function servePopouts() {
     for (const w of to) w.postMessage(message, location.origin);
   };
   const sendAll = () => {
-    for (const [w, at] of seen)
-      if (w.closed || Date.now() - at > HELLO_MS * 10) seen.delete(w);
+    for (const w of seen.keys()) if (w.closed) seen.delete(w);
     send([...seen.keys()]).catch(console.error);
   };
+  // A refreshed pop-out has forgotten where Owlbear is, but this page still
+  // knows the window, so it speaks first.
+  setInterval(() => {
+    const quiet = [...seen]
+      .filter(([w, at]) => !w.closed && Date.now() - at > HELLO_MS * 2)
+      .map(([w]) => w);
+    send(quiet).catch(console.error);
+  }, HELLO_MS);
 
   window.addEventListener("message", (e) => {
     if (e.origin !== location.origin || !e.source) return;
@@ -94,7 +98,10 @@ export function servePopouts() {
       case "units":
         updateUnits(
           m.units.map(([id]) => id),
-          (_, i) => m.units[i][1] ?? undefined,
+          (u, i) => {
+            const patch = m.units[i][1];
+            return u && patch ? applyPatch(u, patch) : undefined;
+          },
         );
         break;
       case "roster":
@@ -108,9 +115,6 @@ export function servePopouts() {
       case "select":
         selectToken(m.id);
         break;
-      case "showNpcs":
-        saveShowNpcs(m.show);
-        break;
     }
   });
   OBR.scene.items.onChange(sendAll);
@@ -119,5 +123,4 @@ export function servePopouts() {
   OBR.player.onChange(sendAll);
   OBR.room.onMetadataChange(sendAll);
   onRosterChange(sendAll);
-  onSettingsChange(sendAll);
 }

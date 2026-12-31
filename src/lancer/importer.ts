@@ -1,9 +1,7 @@
 // Stat formulas and file handling adapted from Witchdice (GPL-3.0),
 // https://github.com/wickworks/witchdice, parsePilot.ts and mechStateUtils.ts.
-import frames from "@massif/lancer-data/lib/frames.json";
-import systems from "@massif/lancer-data/lib/systems.json";
-import coreBonuses from "@massif/lancer-data/lib/core_bonuses.json";
-import { nameFromId, npcSheet, pilotSheet, readReserves } from "./sheet";
+import { Library, Pack } from "./library";
+import { list, npcSheet, pilotSheet, readReserves } from "./sheet";
 import { SheetData } from "./sheetTypes";
 import { blankUnit, Unit, withBase } from "./unit";
 
@@ -18,8 +16,6 @@ export interface ImportResult {
   warnings: string[];
 }
 
-const find = (list: Any, id: string): Any =>
-  (list as Any[]).find((x) => x.id === id);
 const idOf = (ref: Any): string =>
   ref && typeof ref === "object" ? ref.id : ref;
 const num = (...values: Any[]): number => {
@@ -69,15 +65,25 @@ function textId(text: string) {
 
 type Imported = { unit: Unit; sheet: SheetData };
 
-function mechToUnit(pilot: Any, mech: Any, warnings: string[]): Imported {
+const HELP =
+  'Load the content pack it comes from under "Content packs" and import this file again, or use a v3 export ("Export Pilot").';
+
+function mechToUnit(
+  pilot: Any,
+  mech: Any,
+  warnings: string[],
+  packs: Pack[],
+): Imported {
+  const lib = new Library(packs);
   const frameId = idOf(mech.frame);
   const frame =
-    mech.frameData ?? (mech.frame?.stats ? mech.frame : find(frames, frameId));
+    mech.frameData ??
+    (mech.frame?.stats ? mech.frame : lib.find("frames", frameId));
   const label = `${pilot.callsign || pilot.name}: ${mech.name}`;
   const s = frame?.stats ?? {};
   if (!frame)
     warnings.push(
-      `${label}: unknown frame "${frameId}". Fill in its stats by hand.`,
+      `${label}: unknown frame "${frameId}", so its stats are wrong. ${HELP}`,
     );
 
   const [hull = 0, agi = 0, sys = 0, eng = 0] = (pilot.mechSkills ?? []).map(
@@ -88,28 +94,17 @@ function mechToUnit(pilot: Any, mech: Any, warnings: string[]): Imported {
   const loadout = mech.loadouts?.[mech.active_loadout_index ?? 0];
   const items: Any[] = [];
   for (const item of [
-    ...(loadout?.systems ?? []),
-    ...(loadout?.integratedSystems ?? []),
+    ...list(loadout?.systems),
+    ...list(loadout?.integratedSystems),
   ]) {
-    if (item.destroyed) continue;
-    const data = item.data ?? find(systems, item.id);
+    const data = item.destroyed ? undefined : lib.get("systems", item);
     if (data) items.push(data);
-    else
-      warnings.push(
-        `${label}: imported, but "${nameFromId(item.id)}" is from an expansion this file does not describe. Check HP and armor if it changes them.`,
-      );
   }
-  const coreBonusItems: Any[] = [];
-  for (const ref of pilot.core_bonuses ?? []) {
-    const data =
-      ref && typeof ref === "object"
-        ? (ref.data ?? ref)
-        : find(coreBonuses, ref);
-    if (data) {
-      items.push(data);
-      coreBonusItems.push(data);
-    } else warnings.push(`${label}: unknown core bonus "${ref}".`);
-  }
+  const bonuses = list(pilot.core_bonuses).map((ref): [Any, Any] => [
+    ref,
+    lib.get("core_bonuses", ref),
+  ]);
+  items.push(...bonuses.flatMap(([, data]) => data ?? []));
 
   const hpMax =
     num(s.hp) +
@@ -128,10 +123,14 @@ function mechToUnit(pilot: Any, mech: Any, warnings: string[]): Imported {
     pilot,
     loadout,
     frame,
-    systems,
-    coreBonuses: coreBonusItems,
+    coreBonuses: bonuses,
     grit,
+    lib,
   });
+  if (lib.missing.size > 0)
+    warnings.push(
+      `${label}: imported, but the rules are missing for ${[...lib.missing].join(", ")}. ${HELP} Until then, check HP and armor.`,
+    );
   const pilotHpMax = sheet.pilot!.hp;
   const unit = withBase({
     ...blankUnit(),
@@ -176,9 +175,10 @@ function mechToUnit(pilot: Any, mech: Any, warnings: string[]): Imported {
   return { unit, sheet };
 }
 
-function npcToUnit(npc: Any, warnings: string[]): Imported {
+function npcToUnit(npc: Any, warnings: string[], packs: Pack[]): Imported {
+  const lib = new Library(packs);
   const className = npc.class?.data?.name ?? npc.class?.name;
-  const templates = (npc.templates ?? [])
+  const templates = list(npc.templates)
     .map((t: Any) => t?.data?.name ?? t?.name)
     .filter(Boolean);
   const detail = [npc.tier && `T${npc.tier}`, ...templates, className]
@@ -193,9 +193,8 @@ function npcToUnit(npc: Any, warnings: string[]): Imported {
 
   // COMP/CON lists template bonuses (Veteran, Elite, Ultra...) but may leave them
   // out of the exported totals. NPCs start from 1, so take whichever is higher.
-  const features = (npc.features ?? npc.items ?? []).map(
-    (f: Any) => f?.data ?? f,
-  );
+  const refs = list(npc.features ?? npc.items);
+  const features = refs.map((f: Any) => f.data ?? f);
   const withBonus = (id: string) =>
     Math.max(num(max[id], 1), 1 + bonusTotal(features, id));
   const structure = withBonus("structure");
@@ -231,11 +230,16 @@ function npcToUnit(npc: Any, warnings: string[]): Imported {
     portrait: uploaded(npc),
   });
   const tier = Math.max(1, num(npc.tier, 1));
-  return { unit, sheet: npcSheet(npc.features ?? npc.items ?? [], tier) };
+  const sheet = npcSheet(refs, tier, lib);
+  if (lib.missing.size > 0)
+    warnings.push(
+      `${name}: imported, but the rules are missing for ${[...lib.missing].join(", ")}. ${HELP}`,
+    );
+  return { unit, sheet };
 }
 
 /** Read a COMP/CON pilot (v2 or v3), NPC, or encounter export. */
-export function importCompcon(raw: Any): ImportResult {
+export function importCompcon(raw: Any, packs: Pack[] = []): ImportResult {
   const warnings: string[] = [];
   const data =
     raw?.data && typeof raw.data === "object" && !raw.class && !raw.mechs
@@ -243,6 +247,18 @@ export function importCompcon(raw: Any): ImportResult {
       : raw;
 
   const found: Imported[] = [];
+  /** One unreadable mech should not stop the others. */
+  const addMechs = (pilot: Any) => {
+    for (const m of list(pilot.mechs))
+      try {
+        found.push(mechToUnit(pilot, m, warnings, packs));
+      } catch (e) {
+        console.error("Tac-Net import", e);
+        warnings.push(
+          `${pilot.callsign || pilot.name || "Pilot"}: ${m?.name || "a mech"} could not be read (${e instanceof Error ? e.message : e}).`,
+        );
+      }
+  };
   const result = (): ImportResult => ({
     units: found.map(({ unit, sheet }) => ({
       ...unit,
@@ -254,14 +270,14 @@ export function importCompcon(raw: Any): ImportResult {
 
   if (Array.isArray(data?.mechs)) {
     if (data.mechs.length === 0) throw new Error("This pilot has no mechs.");
-    for (const m of data.mechs) found.push(mechToUnit(data, m, warnings));
+    addMechs(data);
     return result();
   }
   if (Array.isArray(data?.combatants)) {
-    for (const c of data.combatants) {
+    for (const c of list(data.combatants)) {
       const actor = c.actor ?? c.npc;
       if (Array.isArray(actor?.mechs)) {
-        for (const m of actor.mechs) found.push(mechToUnit(actor, m, warnings));
+        addMechs(actor);
         continue;
       }
       if (!actor?.class) {
@@ -271,7 +287,7 @@ export function importCompcon(raw: Any): ImportResult {
         continue;
       }
       const count = Math.max(1, Math.min(20, num(c.number, 1)));
-      const { unit, sheet } = npcToUnit(actor, warnings);
+      const { unit, sheet } = npcToUnit(actor, warnings, packs);
       for (let i = 1; i <= count; i++)
         found.push({
           unit: count > 1 ? { ...unit, name: `${unit.name} ${i}` } : unit,
@@ -281,7 +297,7 @@ export function importCompcon(raw: Any): ImportResult {
     return result();
   }
   if (data?.class) {
-    found.push(npcToUnit(data, warnings));
+    found.push(npcToUnit(data, warnings, packs));
     return result();
   }
   throw new Error("Not a COMP/CON pilot, NPC, or encounter file.");

@@ -22,6 +22,8 @@ jobs:
       - run: npx -y pnpm@8.15.4 install --frozen-lockfile
       - run: npx -y pnpm@8.15.4 test
       - run: npx -y pnpm@8.15.4 build
+      # The built pages in a stand-in for Owlbear, with a GM and a player.
+      - run: npx -y pnpm@8.15.4 test:room
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:

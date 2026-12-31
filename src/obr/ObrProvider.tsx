@@ -3,7 +3,6 @@ import { ReactNode, useEffect, useMemo, useState } from "react";
 import { CarriedPilots } from "../lancer/carry";
 import { SheetData } from "../lancer/sheetTypes";
 import { allSheets, benchOf, useRoster } from "../roster";
-import { saveShowNpcs, useShowNpcs } from "../settings";
 import { Combat, Store, StoreContext, Token } from "../store";
 import { toCarried } from "./carrySync";
 import {
@@ -30,8 +29,6 @@ export function ObrProvider({ children }: { children: ReactNode }) {
   const [sceneSheets, setSheets] = useState<Record<string, SheetData>>({});
   const [carried, setCarried] = useState<CarriedPilots>({});
   const roster = useRoster();
-
-  const showNpcs = useShowNpcs();
 
   useEffect(() => {
     if (!OBR.isAvailable) return;
@@ -95,18 +92,16 @@ export function ObrProvider({ children }: { children: ReactNode }) {
       tokens,
       selection,
       combat,
-      showNpcs,
       update: updateUnits,
       place: placeUnit,
       saveToRoster: (unit) =>
         saveToRoster(unit, unit.sheet ? sheets[unit.sheet] : undefined),
       setCombat: saveCombat,
       select: selectToken,
-      setShowNpcs: saveShowNpcs,
       openSheet: (id) =>
         void openSheet(id).catch((e) => reportFailure(e, "open the sheet")),
     }),
-    [role, dark, scene, tokens, bench, sheets, selection, combat, showNpcs],
+    [role, dark, scene, tokens, bench, sheets, selection, combat],
   );
 
   if (!ready) return null;

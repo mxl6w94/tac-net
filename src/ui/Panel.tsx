@@ -7,13 +7,14 @@ import {
   isDestroyed,
   isMeltingDown,
 } from "../lancer/rules";
+import { loadPacks } from "../packs";
 import { addToRoster, Entry, removeFromRoster, useRoster } from "../roster";
 import {
   activeToken,
   canSee,
-  canSeeStats,
   nextRound,
   previousRound,
+  sees,
   setRound,
   Token,
   useStore,
@@ -21,6 +22,8 @@ import {
 import { VERSION } from "../version";
 import { EffectPicker, ExpiredEffects } from "./Effects";
 import { NumberInput } from "./NumberInput";
+import { PackList } from "./Packs";
+import { revealed } from "./Reveal";
 import { TurnButton } from "./TurnButton";
 
 export function Panel() {
@@ -99,14 +102,6 @@ export function Panel() {
           press Place.
         </p>
       )}
-      {!isGm && (
-        <button
-          aria-pressed={store.showNpcs}
-          onClick={() => store.setShowNpcs(!store.showNpcs)}
-        >
-          {store.showNpcs ? "NPC stats shown" : "Show NPC stats"}
-        </button>
-      )}
       <GroupEffects units={units} />
       <Roster />
       <small>Tac-Net {VERSION}</small>
@@ -123,7 +118,7 @@ function Side({ title, tokens }: { title: string; tokens: Token[] }) {
       {tokens.map((token) => {
         const { id } = token;
         const u = token.unit!;
-        const stats = canSeeStats(store, token);
+        const stats = sees(store, token, "vitals");
         const done = hasActed(u);
         return (
           <Fragment key={id}>
@@ -150,6 +145,9 @@ function Side({ title, tokens }: { title: string; tokens: Token[] }) {
                     <b> Check needed</b>
                   )}
                 </small>
+                {store.role === "GM" && u.kind === "npc" && (
+                  <small>{revealed(u)}</small>
+                )}
               </button>
               <TurnButton token={token} />
             </div>
@@ -173,10 +171,12 @@ function Roster() {
     const input = e.target;
     const found: Omit<Entry, "id">[] = [];
     const notes: string[] = [];
+    const packs = await loadPacks();
     for (const file of input.files ?? []) {
       try {
         const { units, sheets, warnings } = importCompcon(
           JSON.parse(await file.text()),
+          packs,
         );
         found.push(...units.map((unit, i) => ({ unit, sheet: sheets[i] })));
         notes.push(...warnings);
@@ -207,6 +207,7 @@ function Roster() {
           {m}
         </p>
       ))}
+      <PackList />
       {roster.some((e) => !e.sheet) && (
         <p className="muted">
           Units marked * were imported before weapons and talents were added.
@@ -265,10 +266,10 @@ function GroupEffects({ units }: { units: Token[] }) {
       <h2>Add an effect to {chosen.length} selected units</h2>
       <EffectPicker
         active={everyone}
-        onAdd={(name, timer) =>
+        onAdd={(name, timer, note) =>
           store.update(
             chosen.map((t) => t.id),
-            (u) => u && addEffect(u, name, timer),
+            (u) => u && addEffect(u, name, timer, note),
           )
         }
       />

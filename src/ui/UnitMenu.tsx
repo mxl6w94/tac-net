@@ -4,21 +4,19 @@ import {
   applyDamage,
   calculateDamage,
   DamageInput,
-  finishCheck,
-  hasEffect,
-  removeEffect,
+  destroy,
   fullRepair,
   inDangerZone,
   isDestroyed,
   isMeltingDown,
   loseOne,
   resetUnit,
-  readCheck,
+  stopMeltdown,
+  undestroy,
 } from "../lancer/rules";
 import {
   blankUnit,
   change,
-  Check,
   DAMAGE_TYPES,
   DamageType,
   NumberKey,
@@ -26,9 +24,17 @@ import {
   Unit,
 } from "../lancer/unit";
 import { isBench, useRoster } from "../roster";
-import { canSee, canSeeStats, Token, useStore } from "../store";
-import { EffectList, EffectPicker, ExpiredEffects } from "./Effects";
+import { canSee, sees, seesAny, Token, useStore } from "../store";
+import { ActionList } from "./Actions";
+import { CheckCard } from "./Checks";
+import {
+  EffectList,
+  EffectPicker,
+  ExpiredEffects,
+  LockOnReminder,
+} from "./Effects";
 import { NumberInput } from "./NumberInput";
+import { RevealControls } from "./Reveal";
 import { TurnButton } from "./TurnButton";
 
 export type Edit = (fn: (u: Unit) => Unit) => void;
@@ -43,10 +49,6 @@ export function UnitMenu() {
   const edit: Edit = (fn) => {
     store.update([token.id], (u) => u && fn(u));
   };
-  if (!canSeeStats(store, token))
-    return (
-      <NpcBasics key={token.id} token={token} unit={token.unit} edit={edit} />
-    );
   return (
     <UnitEditor
       key={token.id}
@@ -88,30 +90,6 @@ function Assign({ tokenId }: { tokenId: string }) {
   );
 }
 
-/** What a player gets for an NPC: effects and turns, but no stats. */
-function NpcBasics({ token, unit, edit }: Props & { token: Token }) {
-  const store = useStore();
-  return (
-    <div className="stack">
-      <header>
-        <div className="title">
-          <strong>{unit.name}</strong>
-          <small>NPC stats are hidden</small>
-        </div>
-        <button onClick={() => store.setShowNpcs(true)}>Show stats</button>
-      </header>
-      {isDestroyed(unit) && <div className="alert">Destroyed</div>}
-      <ExpiredEffects unit={unit} edit={edit} />
-      <TurnButton token={token} wide />
-      <EffectList unit={unit} edit={edit} showZone={false} />
-      <EffectPicker
-        active={unit.effects.map((e) => e.name)}
-        onAdd={(name, timer) => edit((u) => addEffect(u, name, timer))}
-      />
-    </div>
-  );
-}
-
 export function UnitEditor({
   token,
   unit,
@@ -126,100 +104,141 @@ export function UnitEditor({
   inSheet?: boolean;
 }) {
   const store = useStore();
-  const [tab, setTab] = useState<"Damage" | "Effects" | "Stats">("Damage");
+  const [picked, setTab] = useState<Tab>("Damage");
   const last = unit.history.at(-1);
+  const isNpc = unit.kind === "npc";
+  const vitals = sees(store, token, "vitals");
+  const stats = sees(store, token, "stats");
+  const tabs = TABS.filter(
+    (t) => (t !== "Damage" || vitals) && (t !== "Stats" || stats),
+  );
+  const tab = tabs.includes(picked) ? picked : tabs[0];
+  /** Players may change what they see of an NPC, but not what it is. */
+  const owner = isGm || !isNpc;
   return (
     <div className="stack">
       <header>
         <div className="title">
           <strong>{unit.name}</strong>
-          <small>{unit.detail}</small>
+          {stats && <small>{unit.detail}</small>}
         </div>
         {isGm && !isBench(token.id) && (
           <button
             aria-pressed={unit.hidden}
-            title="Hide this unit's stats from players, even if they show NPC stats"
+            title="Hide this unit's stats from players, even if you revealed them"
             onClick={() => edit((u) => ({ ...u, hidden: !u.hidden }))}
           >
             {unit.hidden ? "Hidden" : "Hide"}
           </button>
         )}
-        <button
-          disabled={!last}
-          title={last ? `Undo: ${last.label}` : "Nothing to undo"}
-          onClick={() => edit(undo)}
-        >
-          Undo
-        </button>
+        {vitals && (
+          <button
+            disabled={!last}
+            title={last ? `Undo: ${last.label}` : "Nothing to undo"}
+            onClick={() => edit(undo)}
+          >
+            Undo
+          </button>
+        )}
       </header>
 
-      {isDestroyed(unit) && <div className="alert">Destroyed</div>}
-      {isMeltingDown(unit) && (
-        <div className="alert">
-          Reactor meltdown at the end of its next turn
+      {isGm && isNpc && <RevealControls unit={unit} edit={edit} />}
+      {isDestroyed(unit) && (
+        <div className="alert row">
+          Destroyed
+          {vitals && (
+            <button onClick={() => edit(undestroy)}>Not destroyed</button>
+          )}
         </div>
       )}
-      {unit.checks.length > 0 && !isDestroyed(unit) && (
+      {vitals && isMeltingDown(unit) && (
+        <div className="card alerting">
+          <span className="alert">
+            Reactor meltdown at the end of its next turn
+          </span>
+          <div className="buttons">
+            <button
+              className="danger"
+              onClick={() => edit((u) => destroy(u, "Reactor meltdown"))}
+            >
+              Mech destroyed
+            </button>
+            <button onClick={() => edit(stopMeltdown)}>Meltdown stopped</button>
+          </div>
+        </div>
+      )}
+      {vitals && unit.checks.length > 0 && !isDestroyed(unit) && (
         <CheckCard
           key={unit.checks[0].id}
           check={unit.checks[0]}
           more={unit.checks.length - 1}
+          unit={unit}
           edit={edit}
         />
       )}
 
       <ExpiredEffects unit={unit} edit={edit} />
-      <Gauge unit={unit} edit={edit} label="HP" value="hp" max="hpMax" />
-      <Gauge
-        unit={unit}
-        edit={edit}
-        label={inDangerZone(unit) ? "Heat !" : "Heat"}
-        value="heat"
-        max="heatMax"
-      />
-      <Gauge
-        unit={unit}
-        edit={edit}
-        label="Structure"
-        value="structure"
-        max="structureMax"
-      />
-      <Gauge
-        unit={unit}
-        edit={edit}
-        label="Stress"
-        value="stress"
-        max="stressMax"
-      />
-      {unit.burn > 0 && <BurnRow unit={unit} edit={edit} />}
+      {vitals && (
+        <>
+          <Gauge unit={unit} edit={edit} label="HP" value="hp" max="hpMax" />
+          <Gauge
+            unit={unit}
+            edit={edit}
+            label={inDangerZone(unit) ? "Heat !" : "Heat"}
+            value="heat"
+            max="heatMax"
+          />
+          <Gauge
+            unit={unit}
+            edit={edit}
+            label="Structure"
+            value="structure"
+            max="structureMax"
+          />
+          <Gauge
+            unit={unit}
+            edit={edit}
+            label="Stress"
+            value="stress"
+            max="stressMax"
+          />
+          {unit.burn > 0 && <BurnRow unit={unit} edit={edit} />}
+        </>
+      )}
 
       {!isBench(token.id) && <TurnButton token={token} wide />}
-      {!inSheet && store.openSheet && (
+      {!inSheet && store.openSheet && seesAny(store, token) && (
         <button onClick={() => store.openSheet!(token.id)}>
           Open character sheet
         </button>
       )}
+      <EffectList unit={unit} edit={edit} showZone={vitals} />
 
-      <nav>
-        {(["Damage", "Effects", "Stats"] as const).map((t) => (
+      <nav className="tabs-2">
+        {tabs.map((t) => (
           <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>
             {t}
           </button>
         ))}
       </nav>
       {tab === "Damage" && <DamageTab unit={unit} edit={edit} />}
-      {tab === "Effects" && <EffectsTab unit={unit} edit={edit} />}
+      {tab === "Effects" && <EffectsTab unit={unit} edit={edit} open={stats} />}
+      {tab === "Actions" && <ActionList unit={unit} />}
       {tab === "Stats" && (
         <StatsTab
           unit={unit}
           edit={edit}
+          owner={owner}
+          vitals={vitals}
           remove={isBench(token.id) ? undefined : remove}
         />
       )}
-      <ResetButton edit={edit} />
+      {owner && <ResetButton edit={edit} />}
     </div>
   );
 }
+const TABS = ["Damage", "Effects", "Actions", "Stats"] as const;
+type Tab = (typeof TABS)[number];
 
 function ResetButton({ edit }: { edit: Edit }) {
   const [asking, setAsking] = useState(false);
@@ -328,77 +347,6 @@ function BurnRow({ unit, edit }: Props) {
   );
 }
 
-function CheckCard({
-  check,
-  more,
-  edit,
-}: {
-  check: Check;
-  more: number;
-  edit: Edit;
-}) {
-  const [rolls, setRolls] = useState<number[]>(() => Array(check.dice).fill(0));
-  const done = rolls.every((r) => r >= 1 && r <= 6);
-  const outcome = done ? readCheck(check, rolls) : undefined;
-  return (
-    <div className="card alerting">
-      <strong>
-        {check.type === "structure" ? "Structure check" : "Overheating check"}
-        {more > 0 && ` (+${more} more)`}
-      </strong>
-      <small>
-        {check.dice}d6, lowest counts. {check.remaining}{" "}
-        {check.type === "structure" ? "structure" : "stress"} left.
-      </small>
-      <div className="buttons">
-        <button
-          onClick={() =>
-            setRolls(rolls.map(() => 1 + Math.floor(Math.random() * 6)))
-          }
-        >
-          Roll
-        </button>
-        {rolls.map((r, i) => (
-          <input
-            key={i}
-            className="num"
-            aria-label={`Die ${i + 1}`}
-            placeholder="d6"
-            value={r || ""}
-            onChange={(e) =>
-              setRolls(
-                rolls.map((old, j) =>
-                  j === i ? Number(e.target.value.replace(/\D/g, "")) : old,
-                ),
-              )
-            }
-          />
-        ))}
-      </div>
-      {outcome && (
-        <p>
-          <strong>{outcome.title}.</strong> {outcome.text}
-        </p>
-      )}
-      <div className="buttons">
-        {outcome?.status && (
-          <button
-            className="primary"
-            onClick={() =>
-              edit((u) => finishCheck(u, check.id, outcome.status))
-            }
-          >
-            Apply {outcome.status}
-          </button>
-        )}
-        <button onClick={() => edit((u) => finishCheck(u, check.id))}>
-          {outcome && !outcome.status ? "Done" : "Dismiss"}
-        </button>
-      </div>
-    </div>
-  );
-}
-
 const SHORT: Record<DamageType, string> = {
   kinetic: "Kin",
   energy: "Enrg",
@@ -478,23 +426,7 @@ function DamageTab({ unit, edit }: Props) {
           ))}
         </div>
       </div>
-      {hasEffect(unit, "Lock On") && (
-        <div className="card">
-          <small>
-            Lock On can be used up for +1 accuracy on the attack roll.
-          </small>
-          <button
-            onClick={() =>
-              edit((u) => {
-                const lock = u.effects.find((e) => e.name === "Lock On");
-                return lock ? removeEffect(u, lock.id) : u;
-              })
-            }
-          >
-            Use Lock On
-          </button>
-        </div>
-      )}
+      <LockOnReminder unit={unit} edit={edit} />
       <button
         className="primary wide"
         disabled={!any}
@@ -509,14 +441,23 @@ function DamageTab({ unit, edit }: Props) {
   );
 }
 
-function EffectsTab({ unit, edit }: Props) {
+function EffectsTab({ unit, edit, open }: Props & { open: boolean }) {
   return (
     <div className="stack">
-      <EffectList unit={unit} edit={edit} />
       <EffectPicker
         active={unit.effects.map((e) => e.name)}
-        onAdd={(name, timer) => edit((u) => addEffect(u, name, timer))}
+        onAdd={(name, timer, note) =>
+          edit((u) => addEffect(u, name, timer, note))
+        }
       />
+      {open && <Resistances unit={unit} edit={edit} />}
+    </div>
+  );
+}
+
+function Resistances({ unit, edit }: Props) {
+  return (
+    <div className="stack">
       <small>Resistance</small>
       <div className="chips">
         {DAMAGE_TYPES.map((t) => (
@@ -553,64 +494,83 @@ const STATS: [NumberKey, string][] = [
   ["activations", "Turns"],
 ];
 
-function StatsTab({ unit, edit, remove }: Props & { remove?: () => void }) {
+const VITALS: NumberKey[] = ["overshield", "burn"];
+
+function StatsTab({
+  unit,
+  edit,
+  remove,
+  owner,
+  vitals,
+}: Props & { remove?: () => void; owner: boolean; vitals: boolean }) {
   const store = useStore();
   const [saved, setSaved] = useState(false);
   const [confirming, setConfirming] = useState(false);
   return (
     <div className="stack">
-      <label className="name">
-        Name
-        <input
-          key={unit.name}
-          defaultValue={unit.name}
-          onBlur={(e) => {
-            const name = e.target.value.trim();
-            if (name && name !== unit.name) edit((u) => ({ ...u, name }));
-          }}
-        />
-      </label>
+      {owner && (
+        <label className="name">
+          Name
+          <input
+            key={unit.name}
+            defaultValue={unit.name}
+            onBlur={(e) => {
+              const name = e.target.value.trim();
+              if (name && name !== unit.name) edit((u) => ({ ...u, name }));
+            }}
+          />
+        </label>
+      )}
       <div className="fields">
-        {STATS.map(([key, label]) => (
-          <label key={key}>
-            {label}
-            <NumberInput
-              label={label}
-              value={unit[key]}
-              onChange={(n) =>
-                edit((u) => change(u, `${label} to ${n}`, { [key]: n }))
-              }
-            />
-          </label>
-        ))}
+        {STATS.filter(([key]) => vitals || !VITALS.includes(key)).map(
+          ([key, label]) => (
+            <label key={key}>
+              {label}
+              <NumberInput
+                label={label}
+                value={unit[key]}
+                onChange={(n) =>
+                  edit((u) => change(u, `${label} to ${n}`, { [key]: n }))
+                }
+              />
+            </label>
+          ),
+        )}
       </div>
-      <div className="buttons">
-        <button
-          onClick={() =>
-            edit((u) => ({ ...u, kind: u.kind === "pc" ? "npc" : "pc" }))
-          }
-        >
-          {unit.kind === "pc" ? "Player" : "NPC"}
-        </button>
-        <button onClick={() => edit(fullRepair)}>Full repair</button>
-        <button
-          title="Keep these numbers for the next scene"
-          onClick={() => {
-            store.saveToRoster(unit);
-            setSaved(true);
-          }}
-        >
-          {saved ? "Saved" : "Save to roster"}
-        </button>
-        {remove && confirming && (
-          <button className="danger" onClick={remove}>
-            Really remove?
+      {owner && (
+        <div className="buttons">
+          <button
+            onClick={() =>
+              edit((u) => ({ ...u, kind: u.kind === "pc" ? "npc" : "pc" }))
+            }
+          >
+            {unit.kind === "pc" ? "Player" : "NPC"}
           </button>
-        )}
-        {remove && !confirming && (
-          <button onClick={() => setConfirming(true)}>Remove stats</button>
-        )}
-      </div>
+          <button onClick={() => edit(fullRepair)}>Full repair</button>
+          {!isDestroyed(unit) && (
+            <button onClick={() => edit((u) => destroy(u))}>
+              Mark destroyed
+            </button>
+          )}
+          <button
+            title="Keep these numbers for the next scene"
+            onClick={() => {
+              store.saveToRoster(unit);
+              setSaved(true);
+            }}
+          >
+            {saved ? "Saved" : "Save to roster"}
+          </button>
+          {remove && confirming && (
+            <button className="danger" onClick={remove}>
+              Really remove?
+            </button>
+          )}
+          {remove && !confirming && (
+            <button onClick={() => setConfirming(true)}>Remove stats</button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

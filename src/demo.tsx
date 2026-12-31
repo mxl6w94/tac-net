@@ -14,8 +14,7 @@ import {
   useRoster,
 } from "./roster";
 import { SheetData } from "./lancer/sheetTypes";
-import { saveShowNpcs, useShowNpcs } from "./settings";
-import { Combat, makeClock, Store, StoreContext, Token } from "./store";
+import { Combat, isOpen, makeClock, Store, StoreContext, Token } from "./store";
 import "./ui/app.css";
 import { Panel } from "./ui/Panel";
 import { Sheet } from "./ui/Sheet";
@@ -130,7 +129,6 @@ function Demo() {
   const [combat, setCombat] = useState<Combat>({ round: 1 });
   const [role, setRole] = useState<Store["role"]>("GM");
   const [dark, setDark] = useState(true);
-  const showNpcs = useShowNpcs();
   const [sheet, setSheet] = useState<string>();
   const roster = useRoster();
   const [saved, setSaved] = useState<Record<string, SheetData>>({});
@@ -144,7 +142,6 @@ function Demo() {
       tokens,
       selection,
       combat,
-      showNpcs,
       async update(ids, fn) {
         for (const id of ids.filter(isBench)) {
           const entry = benchEntry(id);
@@ -175,10 +172,9 @@ function Demo() {
       async select(id) {
         setSelection([id]);
       },
-      setShowNpcs: saveShowNpcs,
       openSheet: (id) => setSheet(id ?? "a"),
     }),
-    [role, dark, tokens, selection, combat, showNpcs, roster, saved],
+    [role, dark, tokens, selection, combat, roster, saved],
   );
   const frame = { width: 320, height: 640, borderRadius: 12 };
   const bg = { background: dark ? "#2b2e3b" : "#f1f3f9" };
@@ -234,9 +230,7 @@ function Demo() {
                       t.unit!,
                       DPI,
                       makeClock(tokens, combat.round),
-                      role === "PLAYER" &&
-                        (t.unit!.hidden ||
-                          (t.unit!.kind === "npc" && !showNpcs)),
+                      role === "PLAYER" && !isOpen(t.unit!, "vitals"),
                     ).map((o) => <Shape key={o.id} item={o} />)}
                 </g>
               );

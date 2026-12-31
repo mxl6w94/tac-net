@@ -1,31 +1,23 @@
-import modData from "@massif/lancer-data/lib/mods.json";
-import gearData from "@massif/lancer-data/lib/pilot_gear.json";
-import skillData from "@massif/lancer-data/lib/skills.json";
-import tagData from "@massif/lancer-data/lib/tags.json";
-import talentData from "@massif/lancer-data/lib/talents.json";
-import weaponData from "@massif/lancer-data/lib/weapons.json";
 import { plain } from "./effects";
+import { Kind, Library, nameFromId } from "./library";
+import { readOnce } from "./marks";
 import { RESERVES, shorten } from "./reserves";
-import { Entry, Item, PilotSheet, SheetData } from "./sheetTypes";
+import { Bonus, Entry, Item, PilotSheet, SheetData } from "./sheetTypes";
 import { Reserve } from "./unit";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Any = any;
 
-const list = (x: Any): Any[] => (Array.isArray(x) ? x : x ? [x] : []);
+/** Always a list, without the empty entries some files have. */
+export const list = (x: Any): Any[] =>
+  (Array.isArray(x) ? x : x ? [x] : []).filter(
+    (v) => v !== null && v !== undefined,
+  );
 const find = (library: Any, id: string): Any =>
   (library as Any[]).find((x) => x.id === id);
 
-/** "ms_armament_redundancy" reads better as "Armament Redundancy". */
-export const nameFromId = (id: string) =>
-  String(id)
-    .replace(/^[a-z]+_/, "")
-    .split("_")
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-    .join(" ");
-
 const UNKNOWN =
-  "This file does not include the rules for this item. A COMP/CON v3 export (Export Pilot) does.";
+  "The rules for this are missing. Load its content pack in the Tac-Net panel and import the file again, or use a COMP/CON v3 export (Export Pilot).";
 
 /** Turns NPC values listed per tier, "{1/2/3}" or [1,2,3], into the right one. */
 const atTier = (value: Any, tier: number): Any =>
@@ -45,11 +37,11 @@ const amounts = (values: Any, tier: number, order: "range" | "damage") =>
     })
     .join(", ");
 
-function tagNames(tags: Any, tier: number): string[] {
+function tagNames(tags: Any, tier: number, lib: Library): string[] {
   return list(tags).flatMap((t) => {
-    const known = t.data ?? find(tagData, t.id);
+    const known = lib.get("tags", t);
     // Tags such as "NPC System" only help COMP/CON sort things.
-    if (/npc_|pilot_weapon|personal_armor/.test(t.id)) return [];
+    if (!t.id || /npc_|pilot_weapon|personal_armor/.test(t.id)) return [];
     const name = known?.name ?? nameFromId(t.id);
     return [plain(name.replace("{VAL}", String(atTier(t.val, tier) ?? "")))];
   });
@@ -97,12 +89,38 @@ const most = (value: Any): number => {
     : Number(value) || 1;
 };
 
+/** A weapon mod, core bonus or trait: something that changes how other things work. */
+function toBonus(ref: Any, data: Any): Bonus {
+  const id = String((typeof ref === "object" ? ref.id : ref) ?? data?.id ?? "");
+  const text = data ? rulesText({ ...data, description: "" }, 1) : UNKNOWN;
+  const pick = text.match(/^choose (?:one|a) (weapon|mount)\b/i);
+  return {
+    id,
+    name: data?.name ?? nameFromId(id),
+    text: text || plain(data?.description ?? ""),
+    ...(readOnce(text) && { once: readOnce(text) }),
+    ...(pick && { pick: pick[1].toLowerCase() as "weapon" | "mount" }),
+  };
+}
+
 /** One weapon, system, NPC feature or piece of pilot gear. */
-function toItem(ref: Any, library: Any, tier = 1): Item {
-  const data = ref.data ?? find(library, ref.id);
-  const id = String(ref.instanceId ?? ref.id).slice(0, 8);
+function toItem(ref: Any, kind: Kind, lib: Library, tier = 1): Item {
+  const data = lib.get(kind, ref);
+  const id = ref.instanceId
+    ? String(ref.instanceId).slice(0, 8)
+    : String(ref.id);
   const base = { id, name: ref.flavorName || data?.name || nameFromId(ref.id) };
-  if (!data) return { ...base, tags: [], text: UNKNOWN };
+  const mod = ref.mod && toBonus(ref.mod, lib.get("mods", ref.mod));
+  const mods = mod && mod.id ? { mods: [mod] } : {};
+  if (!data)
+    return {
+      ...base,
+      tags: [],
+      text: UNKNOWN,
+      ...mods,
+      ...(kind === "weapons" && { target: "weapon" as const }),
+      ...(kind === "systems" && { target: "system" as const }),
+    };
 
   const profiles = list(data.profiles);
   const describe = (p: Any) =>
@@ -119,24 +137,42 @@ function toItem(ref: Any, library: Any, tier = 1): Item {
   const tags = [data, ...profiles].flatMap((p) => list(p.tags));
   const limited = tags.find((t) => t.id === "tg_limited");
   const recharge = tags.find((t) => t.id === "tg_recharge");
-  const mod = ref.mod && (ref.mod.data ?? find(modData, ref.mod.id));
   const text = [
     rulesText(data, tier),
     ...profiles.map(
       (p) =>
         `${p.name}: ${[describe(p), rulesText({ ...p, description: "" }, tier)].filter(Boolean).join("\n")}`,
     ),
-    mod && `Mod, ${mod.name}: ${rulesText(mod, tier)}`,
-  ].filter(Boolean);
+  ]
+    .filter(Boolean)
+    .join("\n");
+  const has = (tag: string) => tags.some((t) => t.id === tag);
+  /** "Can only be used once before each Full Repair" works like one charge. */
+  const single =
+    !limited && /\bonce (?:before|per) (?:each |a )?full repair/i.test(text);
+  const target = has("tg_indestructible")
+    ? undefined
+    : kind === "weapons" || data.type === "Weapon"
+      ? "weapon"
+      : kind === "systems" || has("tg_npc_system")
+        ? "system"
+        : undefined;
 
   return {
     ...base,
     kind: [data.mount, data.type].filter(Boolean).join(" ") || undefined,
     stats:
       describe(data) || (profiles[0] && describe(profiles[0])) || undefined,
-    tags: [...new Set(tagNames(tags, tier))],
-    text: text.join("\n"),
-    uses: limited ? most(atTier(limited.val, tier)) : undefined,
+    tags: [...new Set(tagNames(tags, tier, lib))],
+    text,
+    uses: limited ? most(atTier(limited.val, tier)) : single ? 1 : undefined,
+    fixed: single || undefined,
+    act:
+      list(data.actions)[0]?.activation ??
+      (data.type === "Reaction" ? "Reaction" : undefined),
+    once: readOnce(text) ?? (has("tg_round") ? "round" : undefined),
+    target,
+    ...mods,
     on: recharge ? Number(atTier(recharge.val, tier)) || 6 : undefined,
     reload: recharge
       ? "recharge"
@@ -146,7 +182,7 @@ function toItem(ref: Any, library: Any, tier = 1): Item {
   };
 }
 
-function toMounts(loadout: Any): SheetData["mounts"] {
+function toMounts(loadout: Any, lib: Library): SheetData["mounts"] {
   const named: [string, Any][] = [
     ...list(loadout?.mounts).map((m): [string, Any] => [m.mount_type, m]),
     ["Improved armament", loadout?.improved_armament],
@@ -166,20 +202,66 @@ function toMounts(loadout: Any): SheetData["mounts"] {
       .map((slot) => slot?.weapon)
       .filter((w) => w?.id);
     if (weapons.length === 0) return [];
-    return [{ name, items: weapons.map((w) => toItem(w, weaponData)) }];
+    const bonuses = list(mount.bonus_effects).map((b) =>
+      toBonus(b, lib.get("core_bonuses", b)),
+    );
+    return [
+      {
+        name,
+        items: weapons.map((w) => toItem(w, "weapons", lib)),
+        ...(bonuses.length > 0 && { bonuses }),
+      },
+    ];
   });
 }
 
-function toPilot(pilot: Any, grit: number): PilotSheet {
+/**
+ * Core bonuses, with where each one was put. COMP/CON keeps them on the mount,
+ * even the ones that belong to a single weapon.
+ */
+function placeBonuses(bonuses: Bonus[], mounts: SheetData["mounts"]): Bonus[] {
+  const all = [...bonuses];
+  mounts.forEach((mount, i) => {
+    for (const b of mount.bonuses ?? []) {
+      const only = b.pick === "weapon" && mount.items.length === 1;
+      const placed = { ...b, at: only ? mount.items[0].id : `m${i}` };
+      const known = all.findIndex((x) => x.id === b.id && !x.at);
+      if (known >= 0) all[known] = placed;
+      else all.push(placed);
+    }
+  });
+  return all;
+}
+/** The mounts no longer need their own copies. */
+const bare = (mounts: SheetData["mounts"]) =>
+  mounts.map(({ name, items }) => ({ name, items }));
+
+/** Special effects named anywhere in the data, such as "Blinded". */
+export function specialEffects(raw: Any): Entry[] {
+  const found = new Map<string, Entry>();
+  const walk = (x: Any) => {
+    if (!x || typeof x !== "object") return;
+    if (!Array.isArray(x))
+      for (const s of list(x.add_special))
+        if (s.attribute)
+          found.set(s.attribute, {
+            name: plain(String(s.attribute)),
+            text: plain(String(s.detail ?? "")),
+          });
+    for (const v of Object.values(x)) walk(v);
+  };
+  walk(raw);
+  return [...found.values()];
+}
+
+function toPilot(pilot: Any, grit: number, lib: Library): PilotSheet {
   const loadout = list(pilot.loadouts ?? pilot.loadout)[0];
   const refs = [
     ...list(loadout?.armor),
     ...list(loadout?.weapons),
     ...list(loadout?.gear),
   ].filter((g) => g?.id);
-  const bonuses = refs.flatMap((g) =>
-    list((g.data ?? find(gearData, g.id))?.bonuses),
-  );
+  const bonuses = refs.flatMap((g) => list(lib.get("pilot_gear", g)?.bonuses));
   // Armor replaces some base values and adds to others.
   const stat = (id: string, start: number) => {
     const mine = bonuses.filter((b) => b.id === id);
@@ -200,7 +282,7 @@ function toPilot(pilot: Any, grit: number): PilotSheet {
     edef: stat("pilot_edef", 10),
     speed: stat("pilot_speed", 4),
     skills: list(pilot.skills).map((s) => {
-      const data = s.data ?? find(skillData, s.id);
+      const data = lib.get("skills", s);
       return {
         name: data?.name ?? s.custom_name ?? nameFromId(s.id),
         bonus: (Number(s.rank) || 1) * 2,
@@ -208,7 +290,7 @@ function toPilot(pilot: Any, grit: number): PilotSheet {
       };
     }),
     talents: list(pilot.talents).map((t) => {
-      const data = t.data ?? find(talentData, t.id);
+      const data = lib.get("talents", t);
       const rank = Number(t.rank) || 1;
       return {
         name: data?.name ?? nameFromId(t.id),
@@ -220,7 +302,7 @@ function toPilot(pilot: Any, grit: number): PilotSheet {
           : [{ name: "", text: UNKNOWN }],
       };
     }),
-    gear: refs.map((g) => toItem(g, gearData)),
+    gear: refs.map((g) => toItem(g, "pilot_gear", lib)),
   };
 }
 
@@ -229,36 +311,43 @@ const nameFromBackground = (b: Any): string => {
   return /^pbg_/.test(text) ? nameFromId(text) : text;
 };
 
-const entry = (x: Any, tier = 1): Entry => ({
-  name: x.name ?? "",
-  text: rulesText({ effect: x.description, actions: x.actions }, tier),
-});
+const trait = (x: Any): Bonus => {
+  const text = rulesText({ effect: x.description, actions: x.actions }, 1);
+  const once = readOnce(text);
+  return {
+    id: `trait-${x.name}`,
+    name: x.name ?? "",
+    text,
+    ...(once && { once }),
+  };
+};
 
 /** Everything on the sheet that does not change during play. */
 export function pilotSheet({
   pilot,
   loadout,
   frame,
-  systems,
   coreBonuses,
   grit,
+  lib,
 }: {
   pilot: Any;
   loadout: Any;
   frame: Any;
-  systems: Any;
-  coreBonuses: Any[];
+  /** Pairs of the reference in the file and its data, if known. */
+  coreBonuses: [Any, Any][];
   grit: number;
+  lib: Library;
 }): SheetData {
   const core = frame?.core_system;
+  const mounts = toMounts(loadout, lib);
   return {
-    pilot: toPilot(pilot, grit),
-    mounts: toMounts(loadout),
-    systems: [
-      ...list(loadout?.systems),
-      ...list(loadout?.integratedSystems),
-    ].map((s) => toItem(s, systems)),
-    traits: list(frame?.traits).map((t) => entry(t)),
+    pilot: toPilot(pilot, grit, lib),
+    mounts: bare(mounts),
+    systems: [...list(loadout?.systems), ...list(loadout?.integratedSystems)]
+      .filter((s) => s.id)
+      .map((s) => toItem(s, "systems", lib)),
+    traits: list(frame?.traits).map(trait),
     core: core && {
       name: core.name,
       passive: rulesText(
@@ -277,15 +366,20 @@ export function pilotSheet({
         1,
       ),
     },
-    bonuses: coreBonuses.map((b) => ({
-      name: b.name ?? "",
-      text: plain(b.effect ?? b.description ?? ""),
-    })),
+    bonuses: placeBonuses(
+      coreBonuses.map(([ref, data]) => toBonus(ref, data)),
+      mounts,
+    ),
     features: [],
+    effects: specialEffects([pilot.talents, loadout, frame]),
   };
 }
 
-export const npcSheet = (features: Any[], tier: number): SheetData => ({
+export const npcSheet = (
+  features: Any[],
+  tier: number,
+  lib: Library,
+): SheetData => ({
   mounts: [],
   systems: [],
   traits: [],
@@ -293,7 +387,11 @@ export const npcSheet = (features: Any[], tier: number): SheetData => ({
   features: features
     .map((f) => ({ ...f, id: f.id ?? f.data?.id }))
     .filter((f) => f.id)
-    .map((f) => toItem(f, [], tier)),
+    .map((f) => toItem(f, "npc_features", lib, tier)),
+  effects: specialEffects(features).map((e) => ({
+    ...e,
+    text: clean(e.text, tier),
+  })),
 });
 
 export const readReserves = (raw: Any): Reserve[] =>

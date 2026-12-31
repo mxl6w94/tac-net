@@ -541,3 +541,57 @@ button.quiet {
 nav[aria-label="Sheet pages"] {
   grid-template-columns: repeat(auto-fit, minmax(80px, 1fr));
 }
+
+.stack.tight {
+  gap: 4px;
+}
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.chips.plain button {
+  text-transform: none;
+}
+nav.tabs-2 {
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+}
+nav.tabs-2 button {
+  padding: 4px 0;
+  font-size: 12.5px;
+}
+/* A mod or bonus on the weapon it changes. */
+.badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: flex-start;
+}
+.badge {
+  border: 1px solid #a8740a;
+  border-radius: 6px;
+  padding: 2px 7px;
+  font-size: 12px;
+}
+.badge summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.badge p {
+  white-space: pre-line;
+}
+.badge button {
+  min-height: 24px;
+  padding: 1px 7px;
+}
+.item label {
+  font-size: 12px;
+  color: var(--soft);
+}
+.state {
+  align-self: center;
+  font-size: 13px;
+}

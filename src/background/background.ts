@@ -5,8 +5,7 @@ import { COMBAT_KEY, UNIT_KEY } from "../obr/keys";
 import { serveCarry } from "../obr/carrySync";
 import { servePopouts } from "../obr/popout";
 import { reportFailure, updateUnits } from "../obr/scene";
-import { loadShowNpcs, onSettingsChange } from "../settings";
-import { Combat, makeClock } from "../store";
+import { Combat, isOpen, makeClock } from "../store";
 import { getImageCenter } from "./mathHelpers";
 import { buildOverlay } from "./overlay";
 
@@ -43,7 +42,6 @@ async function draw(items: Item[]) {
     items.map((i) => ({ id: i.id, unit: readUnit(i.metadata[UNIT_KEY]) })),
     combat?.round ?? 1,
   );
-  const showNpcs = loadShowNpcs();
   const remove: string[] = [];
   const add: Item[] = [];
   const seen = new Set<string>();
@@ -52,8 +50,7 @@ async function draw(items: Item[]) {
     if (!isImage(item)) continue;
     const unit = readUnit(item.metadata[UNIT_KEY]);
     if (!unit) continue;
-    const effectsOnly =
-      role === "PLAYER" && (unit.hidden || (unit.kind === "npc" && !showNpcs));
+    const effectsOnly = role === "PLAYER" && !isOpen(unit, "vitals");
     const times = unit.effects.map((e) => timeLeft(e, unit, clock));
     seen.add(item.id);
     const key = `${effectsOnly} ${times} ${drawKey(item, unit, dpi)}`;
@@ -102,6 +99,8 @@ function drawKey(item: Image, unit: Unit, dpi: number) {
     lastRound: _lastRound,
     gear: _gear,
     reserves: _reserves,
+    picks: _picks,
+    marks: _marks,
     ...shown
   } = unit;
   return JSON.stringify([
@@ -172,7 +171,6 @@ OBR.onReady(async () => {
   OBR.scene.items.onChange(requestDraw);
   OBR.scene.grid.onChange(redrawAll);
   OBR.scene.onMetadataChange(redrawAll);
-  onSettingsChange(redrawAll);
   OBR.scene.onReadyChange((ready) => {
     // Local items belong to the scene, so a new scene starts empty.
     drawn.clear();

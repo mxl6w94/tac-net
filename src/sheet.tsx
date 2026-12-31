@@ -126,10 +126,20 @@ function PoppedOut() {
     <div style={{ zoom: scale }}>
       <Sheet
         unitId={unitId}
-        onPick={setUnitId}
+        onPick={(id) => {
+          setUnitId(id);
+          // So that a refresh comes back to the same character.
+          history.replaceState(null, "", `#popout=${id}`);
+        }}
         controls={
           <div className="controls">
             <TextSize />
+            <button
+              title="Refresh this window"
+              onClick={() => location.reload()}
+            >
+              Reload
+            </button>
           </div>
         }
       />

@@ -2,7 +2,16 @@ import { useState } from "react";
 import { newId } from "../lancer/effects";
 import { MAX_NOTE, RESERVES } from "../lancer/reserves";
 import { editGear, reloadAll, rollRecharge } from "../lancer/rules";
-import { Entry, Item, PilotSheet, SheetData } from "../lancer/sheetTypes";
+import {
+  Bonus,
+  Entry,
+  Item,
+  PilotSheet,
+  SheetData,
+} from "../lancer/sheetTypes";
+import { isMarked, Once, toggleMark } from "../lancer/marks";
+import { usesMax } from "../lancer/trauma";
+import { useStore } from "../store";
 import { change, Reserve, Unit } from "../lancer/unit";
 import { NumberInput } from "./NumberInput";
 import { Edit, Gauge } from "./UnitMenu";
@@ -22,45 +31,110 @@ function Rules({ name, note, text }: Entry & { note?: string }) {
   );
 }
 
+/** Shows whether a 1/round or 1/turn ability has been used. It clears itself. */
+function OnceButton({
+  unit,
+  edit,
+  id,
+  name,
+  once,
+}: Props & { id: string; name: string; once: Once }) {
+  const { round } = useStore().combat;
+  const used = isMarked(unit, id, once, round);
+  return (
+    <button
+      aria-pressed={used}
+      aria-label={`${name}: ${used ? "used" : "not used"} this ${once}`}
+      title={
+        once === "scene"
+          ? "Clears on Full repair"
+          : `Clears by itself on the next ${once}`
+      }
+      onClick={() => edit((u) => toggleMark(u, id, name, once, round))}
+    >
+      {used ? `Used this ${once}` : `Use (1/${once})`}
+    </button>
+  );
+}
+
+/** A mod or bonus, shown on the weapon or mount it changes. */
+function Badge({ bonus, unit, edit }: Props & { bonus: Bonus }) {
+  return (
+    <details className="badge">
+      <summary>{bonus.name}</summary>
+      <p>{bonus.text}</p>
+      {bonus.once && (
+        <OnceButton
+          unit={unit}
+          edit={edit}
+          id={bonus.id ?? bonus.name}
+          name={bonus.name}
+          once={bonus.once}
+        />
+      )}
+    </details>
+  );
+}
+function Badges({ bonuses, unit, edit }: Props & { bonuses: Bonus[] }) {
+  if (bonuses.length === 0) return null;
+  return (
+    <div className="badges">
+      {bonuses.map((b) => (
+        <Badge key={b.id ?? b.name} bonus={b} unit={unit} edit={edit} />
+      ))}
+    </div>
+  );
+}
+/** What a bonus was put on: the player's choice first, then COMP/CON's. */
+const placeOf = (unit: Unit, b: Bonus) => unit.picks[b.id ?? ""] ?? b.at;
+
 function ItemCard({
   item,
   unit,
   edit,
   bonus = 0,
   breakable = true,
+  extra = [],
 }: Props & {
   item: Item;
   /** Extra uses the mech gives to Limited gear. */
   bonus?: number;
   breakable?: boolean;
+  /** Bonuses the player put on this weapon. */
+  extra?: Bonus[];
 }) {
   const { id, name } = item;
   const state = unit.gear[id] ?? {};
-  const full =
-    item.uses === undefined ? undefined : (state.max ?? item.uses + bonus);
+  const full = usesMax(unit, item, bonus);
   const left = Math.max(0, (full ?? 0) - (state.used ?? 0));
   const setLeft = (n: number) =>
     edit((u) =>
       editGear(u, id, `${name}: ${n} left`, { used: Math.max(0, full! - n) }),
     );
-  const spentWord = item.reload === "recharge" ? "Used" : "Unloaded";
-  const readyWord = item.reload === "recharge" ? "Ready" : "Loaded";
+  const setSpent = (spent: boolean, label: string) =>
+    edit((u) => editGear(u, id, `${name}: ${label}`, { spent }));
   const canBreak =
     breakable &&
     item.kind !== "Trait" &&
     // Still offered if already marked, so it can be undone.
     (!item.tags.includes("Indestructible") || !!state.destroyed);
-  const controls = full !== undefined || item.reload || canBreak;
+  const controls = full !== undefined || item.reload || item.once || canBreak;
   // "Gear" and "Shield" are both a kind and a tag.
   const tags = item.tags.filter((t) => t !== item.kind);
+  const kind = item.act && item.act !== item.kind ? item.act : undefined;
   return (
     <div className={`item ${state.destroyed ? "broken" : ""}`}>
       <Rules
         name={name}
-        note={[item.kind, item.stats, tags.join(", ")]
+        note={[kind, item.kind, item.stats, tags.join(", ")]
           .filter(Boolean)
           .join(" · ")}
         text={item.text}
+      />
+      <Badges
+        bonuses={[...(item.mods ?? []), ...extra]}
+        unit={unit}
+        edit={edit}
       />
       {controls && (
         <div className="buttons">
@@ -93,22 +167,39 @@ function ItemCard({
               />
             </span>
           )}
-          {item.reload && (
+          {item.reload === "loading" && (
             <button
               aria-pressed={!!state.spent}
               onClick={() =>
-                edit((u) =>
-                  editGear(
-                    u,
-                    id,
-                    `${name}: ${state.spent ? readyWord : spentWord}`,
-                    { spent: !state.spent },
-                  ),
-                )
+                setSpent(!state.spent, state.spent ? "Loaded" : "Unloaded")
               }
             >
-              {state.spent ? spentWord : readyWord}
+              {state.spent ? "Unloaded" : "Loaded"}
             </button>
+          )}
+          {item.reload === "recharge" && (
+            <>
+              <span className="state">
+                {state.spent ? `Used (recharges on ${item.on}+)` : "Available"}
+              </span>
+              <button
+                aria-label={`${state.spent ? "Make available" : "Use"} ${name}`}
+                onClick={() =>
+                  setSpent(!state.spent, state.spent ? "available" : "used")
+                }
+              >
+                {state.spent ? "Make available" : "Use"}
+              </button>
+            </>
+          )}
+          {item.once && (
+            <OnceButton
+              unit={unit}
+              edit={edit}
+              id={id}
+              name={name}
+              once={item.once}
+            />
           )}
           {canBreak && (
             <button
@@ -134,6 +225,67 @@ function ItemCard({
   );
 }
 
+/** A bonus in the list, with a choice of what it goes on if it needs one. */
+function BonusCard({
+  bonus: b,
+  sheet,
+  unit,
+  edit,
+}: Props & { bonus: Bonus; sheet: SheetData }) {
+  const id = b.id ?? b.name;
+  const spots =
+    b.pick === "weapon"
+      ? sheet.mounts.flatMap((m) =>
+          m.items.map((i) => ({ key: i.id, name: `${i.name} (${m.name})` })),
+        )
+      : sheet.mounts.map((m, i) => ({
+          key: `m${i}`,
+          name: `${m.name}: ${m.items.map((x) => x.name).join(", ")}`,
+        }));
+  const place = placeOf(unit, b);
+  return (
+    <div className="item">
+      <Rules {...b} />
+      {b.pick && (
+        <label>
+          {b.pick === "weapon" ? "On weapon" : "On mount"}
+          <select
+            aria-label={`${b.name} goes on`}
+            value={spots.some((s) => s.key === place) ? place : ""}
+            onChange={(e) => {
+              // Read it now: the box has gone back by the time this is saved.
+              const { value } = e.target;
+              edit((u) =>
+                change(u, `${b.name} moved`, {
+                  picks: { ...u.picks, [id]: value },
+                }),
+              );
+            }}
+          >
+            <option value="">Choose a {b.pick}</option>
+            {spots.map((s) => (
+              <option key={s.key} value={s.key}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {b.once && (
+        <div className="buttons">
+          <OnceButton
+            unit={unit}
+            edit={edit}
+            id={id}
+            name={b.name}
+            once={b.once}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
 const Section = ({
   title,
   children,
@@ -152,6 +304,8 @@ export function MechGear({ sheet, unit, edit }: Props & { sheet: SheetData }) {
   const loading = weapons
     .filter((w) => w.reload === "loading")
     .map((w) => w.id);
+  const placed = (at: string) =>
+    sheet.bonuses.filter((b) => placeOf(unit, b) === at);
   const card = (item: Item) => (
     <ItemCard
       key={item.id}
@@ -159,6 +313,7 @@ export function MechGear({ sheet, unit, edit }: Props & { sheet: SheetData }) {
       unit={unit}
       edit={edit}
       bonus={unit.limited}
+      extra={placed(item.id)}
     />
   );
   const { core } = sheet;
@@ -177,6 +332,7 @@ export function MechGear({ sheet, unit, edit }: Props & { sheet: SheetData }) {
           {sheet.mounts.map((m, i) => (
             <div key={i} className="stack">
               <small>{m.name}</small>
+              <Badges bonuses={placed(`m${i}`)} unit={unit} edit={edit} />
               {m.items.map(card)}
             </div>
           ))}
@@ -222,10 +378,14 @@ export function MechGear({ sheet, unit, edit }: Props & { sheet: SheetData }) {
         )}
         {[...sheet.traits, ...sheet.bonuses].length > 0 && (
           <Section title="Frame traits and core bonuses">
-            {[...sheet.traits, ...sheet.bonuses].map((t, i) => (
-              <div key={i} className="item">
-                <Rules {...t} />
-              </div>
+            {[...sheet.traits, ...sheet.bonuses].map((b, i) => (
+              <BonusCard
+                key={i}
+                bonus={b}
+                sheet={sheet}
+                unit={unit}
+                edit={edit}
+              />
             ))}
           </Section>
         )}
@@ -256,7 +416,7 @@ export function NpcFeatures({
               const back = spent.filter((r) => roll >= r.on);
               edit((u) => rollRecharge(u, recharging, roll));
               setRolled(
-                `Rolled ${roll}. ${back.length > 0 ? `Ready again: ${back.map((r) => r.name).join(", ")}.` : "Nothing recharged."}`,
+                `Rolled ${roll}. ${back.length > 0 ? `Available again: ${back.map((r) => r.name).join(", ")}.` : "Nothing recharged."}`,
               );
             }}
           >

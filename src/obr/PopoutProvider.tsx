@@ -1,5 +1,5 @@
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { Unit } from "../lancer/unit";
+import { diffUnit, UnitPatch } from "../lancer/patch";
 import { Store, StoreContext, Token } from "../store";
 import { FromHub, HELLO_MS, SharedState, ToHub } from "./popout";
 
@@ -11,14 +11,23 @@ export function PopoutProvider({ children }: { children: ReactNode }) {
   const hub = useRef<Window | null>(null);
 
   useEffect(() => {
-    const page = (window.opener as Window | null)?.parent;
-    let heard = Date.now();
+    // Refreshing this window loses the opener. Then the background page, which
+    // remembers this window, sends the state unasked and shows the way back.
+    let page: Window | undefined;
+    try {
+      page = (window.opener as Window | null)?.parent;
+    } catch {
+      page = undefined;
+    }
+    const start = Date.now();
+    let heard = start;
     const onMessage = (e: MessageEvent) => {
       if (e.origin !== location.origin) return;
       const m = e.data as FromHub;
       if (m?.tacnet !== "state") return;
       heard = Date.now();
       hub.current = e.source as Window;
+      page = hub.current.parent;
       latest.current = m.state;
       setState(m.state);
       setLost(false);
@@ -31,7 +40,7 @@ export function PopoutProvider({ children }: { children: ReactNode }) {
           { tacnet: "hello" } satisfies ToHub,
           location.origin,
         );
-      if (!page || Date.now() - heard > HELLO_MS * 4) setLost(true);
+      if (Date.now() - heard > HELLO_MS * 5) setLost(true);
     };
     window.addEventListener("message", onMessage);
     hello();
@@ -49,11 +58,11 @@ export function PopoutProvider({ children }: { children: ReactNode }) {
       ...state,
       async update(ids, fn) {
         const now = latest.current!;
-        const units: [string, Unit | null][] = [];
+        const units: [string, UnitPatch | null][] = [];
         const apply = (t: Token) => {
           if (!ids.includes(t.id)) return t;
           const unit = fn(t.unit, ids.indexOf(t.id));
-          units.push([t.id, unit ?? null]);
+          units.push([t.id, unit && t.unit ? diffUnit(t.unit, unit) : null]);
           return { ...t, unit };
         };
         // Show it at once. The saved version follows from Owlbear.
@@ -76,9 +85,6 @@ export function PopoutProvider({ children }: { children: ReactNode }) {
       async select(id) {
         post({ tacnet: "select", id });
       },
-      setShowNpcs(show) {
-        post({ tacnet: "showNpcs", show });
-      },
     };
   }, [state]);
 
@@ -88,7 +94,8 @@ export function PopoutProvider({ children }: { children: ReactNode }) {
       {lost && (
         <p className="lost" role="alert">
           Not connected. Keep Owlbear open in the browser. If this does not
-          clear, close this window and pop it out again.
+          clear, press Reload, or close this window and pop it out again.{" "}
+          <button onClick={() => location.reload()}>Reload</button>
         </p>
       )}
       {!store && !lost && <p className="muted">Connecting to Owlbear...</p>}

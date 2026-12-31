@@ -3,7 +3,7 @@ import type { SheetData } from "./lancer/sheetTypes";
 import type { Entry } from "./roster";
 import { endRound, isActive, reopenRound } from "./lancer/rules";
 import { Clock } from "./lancer/timers";
-import { Unit } from "./lancer/unit";
+import { Reveal, Unit } from "./lancer/unit";
 
 export interface Token {
   id: string;
@@ -29,8 +29,6 @@ export interface Store {
   sheets: Record<string, SheetData>;
   selection: string[];
   combat: Combat;
-  /** This player chose to see NPC stats. */
-  showNpcs: boolean;
   /** Change a unit using its latest saved state. Return undefined to remove it. */
   update(
     ids: string[],
@@ -40,7 +38,6 @@ export interface Store {
   saveToRoster(unit: Unit): void;
   setCombat(combat: Combat): Promise<void>;
   select(id: string): Promise<void>;
-  setShowNpcs(show: boolean): void;
   /** Missing where a sheet cannot be opened, such as in the sheet itself. */
   openSheet?(id?: string): void;
 }
@@ -56,10 +53,15 @@ export function useStore(): Store {
 export const canSee = (store: Store, t: Token) =>
   store.role === "GM" || (t.visible && !t.unit?.hidden);
 
-/** Players do not see NPC stats unless they turn that on. */
-export const canSeeStats = (store: Store, t: Token) =>
-  canSee(store, t) &&
-  (store.role === "GM" || t.unit?.kind !== "npc" || store.showNpcs);
+/** Whether a player may see one part of a unit. The GM decides that for NPCs. */
+export const isOpen = (unit: Unit, part: keyof Reveal) =>
+  !unit.hidden && (unit.kind === "pc" || !!unit.reveal[part]);
+export const sees = (store: Store, t: Token, part: keyof Reveal) =>
+  store.role === "GM" || (canSee(store, t) && !!t.unit && isOpen(t.unit, part));
+export const seesAny = (store: Store, t: Token) =>
+  sees(store, t, "vitals") ||
+  sees(store, t, "stats") ||
+  sees(store, t, "features");
 
 export const activeToken = (store: Store) =>
   store.tokens.find((t) => t.unit && isActive(t.unit));
@@ -91,14 +93,21 @@ export async function previousRound(store: Store) {
 export async function setRound(store: Store, round: number) {
   const shift = round - store.combat.round;
   if (shift < 0) {
-    const timed = store.tokens.filter((t) =>
-      t.unit?.effects.some((e) => e.mode === "round"),
+    const timed = store.tokens.filter(
+      (t) =>
+        t.unit &&
+        (t.unit.effects.some((e) => e.mode === "round") ||
+          Object.keys(t.unit.marks).length > 0),
     );
     await store.update(
       timed.map((t) => t.id),
       (u) =>
         u && {
           ...u,
+          // Used in a round that is now still to come.
+          marks: Object.fromEntries(
+            Object.entries(u.marks).filter(([, v]) => !v.startsWith("r")),
+          ),
           effects: u.effects.map((e) =>
             e.mode === "round" && e.base !== undefined
               ? { ...e, base: e.base + shift }

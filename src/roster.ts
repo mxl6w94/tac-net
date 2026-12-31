@@ -55,6 +55,7 @@ export function addToRoster(added: Omit<Entry, "id">[]) {
         started: unit.ended,
         lastRound: undefined,
         hidden: false,
+        reveal: {},
       },
     })),
   ]);

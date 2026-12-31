@@ -44,6 +44,7 @@ const URGENT = [
   "Down and Out",
   "Jammed",
   "Exposed",
+  "Blinded",
   "Immobilized",
   "Impaired",
   "Shredded",
@@ -61,6 +62,31 @@ export function byUrgency(effects: Effect[]): Effect[] {
   };
   return [...effects].sort((a, b) => rank(a) - rank(b));
 }
+
+/**
+ * Not in the core list, but common enough at the table to offer by name.
+ * Described in our own words.
+ */
+const EXTRA: EffectInfo[] = [
+  {
+    name: "Blinded",
+    terse: "Can only see adjacent spaces.",
+    text: "Only has line of sight to adjacent spaces until the end of its next turn. Comes from abilities such as the Witch's Blind.",
+    helpful: false,
+    turns: 1,
+  },
+];
+const CONDITIONS = [
+  "Blinded",
+  "Immobilized",
+  "Impaired",
+  "Jammed",
+  "Lock On",
+  "Shredded",
+  "Slowed",
+  "Stunned",
+];
+export const isCondition = (e: EffectInfo) => CONDITIONS.includes(e.name);
 
 /** Worked out from heat, so it is never added by hand. */
 export const DANGER_ZONE = "Danger Zone";
@@ -86,13 +112,33 @@ export const CORE_EFFECTS: EffectInfo[] = (statusData as RawStatus[])
   }))
   .sort((a, b) => a.name.localeCompare(b.name));
 
-export const findEffect = (name: string) =>
-  CORE_EFFECTS.find((e) => e.name.toLowerCase() === name.trim().toLowerCase());
+const KNOWN = [...CORE_EFFECTS, ...EXTRA].sort((a, b) =>
+  a.name.localeCompare(b.name),
+);
 
-/** Core effects that can be added, best matches first. */
+export const findEffect = (name: string) =>
+  KNOWN.find((e) => e.name.toLowerCase() === name.trim().toLowerCase());
+
+/** How many letters have to change to turn one word into the other. */
+function typos(a: string, b: string): number {
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++)
+      next[j] = Math.min(
+        row[j] + 1,
+        next[j - 1] + 1,
+        row[j - 1] + Number(a[i - 1] !== b[j - 1]),
+      );
+    row = next;
+  }
+  return row[b.length];
+}
+
+/** Effects that can be added, best matches first. */
 export function searchEffects(query: string): EffectInfo[] {
   const q = query.trim().toLowerCase();
-  const all = CORE_EFFECTS.filter((e) => e.name !== DANGER_ZONE);
+  const all = KNOWN.filter((e) => e.name !== DANGER_ZONE);
   if (!q) return all;
   const rank = (e: EffectInfo) => {
     const name = e.name.toLowerCase();
@@ -100,7 +146,11 @@ export function searchEffects(query: string): EffectInfo[] {
     if (name.includes(q)) return 1;
     return `${e.terse} ${e.text}`.toLowerCase().includes(q) ? 2 : 3;
   };
-  return all.filter((e) => rank(e) < 3).sort((a, b) => rank(a) - rank(b));
+  const found = all
+    .filter((e) => rank(e) < 3)
+    .sort((a, b) => rank(a) - rank(b));
+  if (found.length > 0 || q.length < 4) return found;
+  return all.filter((e) => typos(q, e.name.toLowerCase()) <= 2);
 }
 
 export const newId = () => Math.random().toString(36).slice(2, 9);

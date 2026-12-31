@@ -1,7 +1,7 @@
 import { ReactNode, useState } from "react";
 import { NumberKey, change, Unit } from "../lancer/unit";
 import { isBench } from "../roster";
-import { canSeeStats, Token, useStore } from "../store";
+import { sees, seesAny, Token, useStore } from "../store";
 import { MechGear, NpcFeatures, PilotPage } from "./Gear";
 import { NumberInput } from "./NumberInput";
 import { UnitEditor } from "./UnitMenu";
@@ -21,7 +21,7 @@ export function Sheet({
   const store = useStore();
   const [picked, setView] = useState<View>("Combat");
   const placed = store.tokens
-    .filter((t) => t.unit && canSeeStats(store, t))
+    .filter((t) => t.unit && seesAny(store, t))
     .sort(
       (a, b) => Number(b.unit!.kind === "pc") - Number(a.unit!.kind === "pc"),
     );
@@ -87,7 +87,7 @@ function Pages({
   const sheet = unit.sheet ? store.sheets[unit.sheet] : undefined;
   const views: View[] = sheet?.pilot
     ? ["Combat", "Mech gear", "Pilot"]
-    : sheet && sheet.features.length > 0
+    : sheet && sheet.features.length > 0 && sees(store, token, "features")
       ? ["Combat", "Features"]
       : ["Combat"];
   const view = views.includes(picked) ? picked : "Combat";
@@ -109,7 +109,7 @@ function Pages({
           ))}
         </nav>
       )}
-      {!sheet && (
+      {!sheet && (store.role === "GM" || unit.kind === "pc") && (
         <p className="muted">
           Weapons, talents and features are missing. To add them, import this
           unit's COMP/CON file again and press Place.
@@ -124,7 +124,9 @@ function Pages({
         <div className="sheet">
           <div className="stack">
             <Portraits unit={unit} fallback={token.image} />
-            <SheetStats unit={unit} edit={edit} />
+            {sees(store, token, "stats") && (
+              <SheetStats unit={unit} edit={edit} />
+            )}
             {!isBench(token.id) && (
               <button onClick={() => store.select(token.id)}>
                 Select on the map

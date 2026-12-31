@@ -58,7 +58,23 @@ export interface UnitState {
   effects: Effect[];
   resist: DamageType[];
   checks: Check[];
+  /** Destroyed by a check or by hand, even with structure left. */
+  destroyed: boolean;
+  /** "coming" at the end of its next turn, or "stopped" despite having no stress left. */
+  meltdown: "" | "coming" | "stopped";
+  /** Which weapon or mount a bonus was put on, by bonus ID. */
+  picks: Record<string, string>;
+  /** When a 1/round or 1/turn ability was last used. See marks.ts. */
+  marks: Record<string, string>;
 }
+
+/** What the GM has shown the players about an NPC. */
+export interface Reveal {
+  vitals?: true;
+  stats?: true;
+  features?: true;
+}
+export const REVEALS = ["vitals", "stats", "features"] as const;
 
 export interface Unit extends UnitState {
   name: string;
@@ -93,6 +109,8 @@ export interface Unit extends UnitState {
   /** Maximums and stats as imported, for "Reset". */
   base?: Partial<Record<NumberKey, number>>;
   hidden: boolean;
+  /** Only matters for NPCs. Players see everything about each other. */
+  reveal: Reveal;
   /** Turn counts just before the last "Next round", for "Back". */
   lastRound?: { acted: number; started: number; ended: number };
   /** Most recent last. */
@@ -152,6 +170,11 @@ export function blankUnit(): Unit {
     effects: [],
     resist: [],
     checks: [],
+    destroyed: false,
+    meltdown: "",
+    picks: {},
+    marks: {},
+    reveal: {},
     acted: 0,
     started: 0,
     ended: 0,
@@ -196,6 +219,10 @@ export function snapshot(u: Unit): UnitState {
     effects: u.effects.map((e) => ({ ...e })),
     resist: [...u.resist],
     checks: u.checks.map((c) => ({ ...c })),
+    destroyed: u.destroyed,
+    meltdown: u.meltdown,
+    picks: { ...u.picks },
+    marks: { ...u.marks },
   };
 }
 

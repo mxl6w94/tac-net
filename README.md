@@ -22,6 +22,7 @@ Or [try the demo](https://mxl6w94.github.io/tac-net/demo.html) without Owlbear.
     npx pnpm dev      # demo: http://localhost:5173/demo.html
     npx pnpm test
     npx pnpm build
+    npx pnpm test:room   # after a build: the real pages in a stand-in for Owlbear (needs Chrome)
 
 To test local changes in Owlbear, add `http://localhost:5173/manifest.json` as a custom extension.
 Set `TACNET_SAMPLES` to one or more folders (separated by `;`) of COMP/CON exports to test the importer on them.

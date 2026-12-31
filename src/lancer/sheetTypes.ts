@@ -1,7 +1,19 @@
+import type { Once } from "./marks";
+
 /** Name and rules text. */
 export interface Entry {
   name: string;
   text: string;
+}
+/** A core bonus, frame trait and so on. */
+export interface Bonus extends Entry {
+  /** Missing on sheets imported before 0.5. */
+  id?: string;
+  once?: Once;
+  /** The player chooses what it goes on. */
+  pick?: "weapon" | "mount";
+  /** Where COMP/CON had it: an item's ID, or "m0" for the first mount. */
+  at?: string;
 }
 export interface Item extends Entry {
   /** Key for its charges and damage in Unit.gear. */
@@ -16,6 +28,14 @@ export interface Item extends Entry {
   reload?: "loading" | "recharge";
   /** Lowest d6 roll that recharges it. */
   on?: number;
+  /** Uses that nothing adds to. */
+  fixed?: true;
+  /** What kind of action it takes. */
+  act?: string;
+  once?: Once;
+  mods?: Bonus[];
+  /** System damage can destroy it. Missing on sheets imported before 0.5. */
+  target?: "weapon" | "system";
 }
 export interface PilotSheet {
   name: string;
@@ -35,9 +55,9 @@ export interface PilotSheet {
 /** The part of a sheet that comes from COMP/CON and does not change in play. */
 export interface SheetData {
   pilot?: PilotSheet;
-  mounts: { name: string; items: Item[] }[];
+  mounts: { name: string; items: Item[]; bonuses?: Bonus[] }[];
   systems: Item[];
-  traits: Entry[];
+  traits: Bonus[];
   core?: {
     name: string;
     passive: string;
@@ -45,7 +65,9 @@ export interface SheetData {
     activation: string;
     active: string;
   };
-  bonuses: Entry[];
+  bonuses: Bonus[];
   /** NPCs have one list of features instead of all the above. */
   features: Item[];
+  /** Special effects its abilities can put on others. */
+  effects?: Entry[];
 }

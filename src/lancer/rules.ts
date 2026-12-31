@@ -123,7 +123,7 @@ export function applyDamage(
   label = "Damage",
 ): Unit {
   const checks: Check[] = [...unit.checks];
-  let { hp, overshield, structure, stress, effects } = unit;
+  let { hp, overshield, structure, stress, effects, meltdown } = unit;
   let currentHeat = unit.heat;
 
   let left = Math.max(0, damage);
@@ -164,7 +164,10 @@ export function applyDamage(
       currentHeat -= unit.heatMax;
       stress -= 1;
       // At 0 stress the reactor melts down whatever the dice say.
-      if (stress <= 0) break;
+      if (stress <= 0) {
+        meltdown = "coming";
+        break;
+      }
       checks.push({
         id: newId(),
         type: "overheat",
@@ -180,6 +183,7 @@ export function applyDamage(
     structure,
     stress,
     effects,
+    meltdown,
     heat: currentHeat,
     burn: unit.burn + Math.max(0, burn),
     checks,
@@ -190,6 +194,29 @@ export interface CheckOutcome {
   title: string;
   text: string;
   status?: string;
+  /** What has to be settled before the check is done. */
+  next?: "destroyed" | "trauma" | "hull" | "engineering" | "meltdown";
+}
+
+/** Core book p.80. Also used when System Trauma has nothing left to destroy. */
+export function directHit(remaining: number): CheckOutcome {
+  if (remaining >= 3)
+    return {
+      title: "Direct Hit",
+      text: "Stunned until the end of your next turn.",
+      status: "Stunned",
+    };
+  if (remaining === 2)
+    return {
+      title: "Direct Hit",
+      text: "Make a Hull check. Success: Stunned until the end of your next turn. Failure: destroyed.",
+      next: "hull",
+    };
+  return {
+    title: "Direct Hit",
+    text: "The mech is destroyed.",
+    next: "destroyed",
+  };
 }
 
 /** Core book p.80-81. Takes the dice rolled and reads the lowest. */
@@ -203,6 +230,7 @@ export function readCheck(check: Check, rolls: number[]): CheckOutcome {
       return {
         title: "Crushing Hit",
         text: "Damaged beyond repair. The mech is destroyed.",
+        next: "destroyed",
       };
     if (low >= 5)
       return {
@@ -213,31 +241,23 @@ export function readCheck(check: Check, rolls: number[]): CheckOutcome {
     if (low >= 2)
       return {
         title: "System Trauma",
-        text: "Roll 1d6. 1-3: all weapons on one mount are destroyed. 4-6: one system is destroyed. If nothing valid is left, treat as a Direct Hit.",
+        text: "Roll 1d6. 1-3: all weapons on one mount are destroyed. 4-6: one system is destroyed.",
+        next: "trauma",
       };
-    if (remaining >= 3)
-      return {
-        title: "Direct Hit",
-        text: "Stunned until the end of your next turn.",
-        status: "Stunned",
-      };
-    if (remaining === 2)
-      return {
-        title: "Direct Hit",
-        text: "Hull check. Success: Stunned until the end of your next turn. Failure: destroyed.",
-      };
-    return { title: "Direct Hit", text: "The mech is destroyed." };
+    return directHit(remaining);
   }
 
   if (remaining <= 0)
     return {
       title: "Reactor Meltdown",
       text: "No stress left. Meltdown at the end of your next turn.",
+      next: "meltdown",
     };
   if (ones > 1)
     return {
       title: "Irreversible Meltdown",
       text: "Meltdown at the end of your next turn.",
+      next: "meltdown",
     };
   if (low >= 5)
     return {
@@ -260,21 +280,75 @@ export function readCheck(check: Check, rolls: number[]): CheckOutcome {
   if (remaining === 2)
     return {
       title: "Meltdown",
-      text: "Engineering check. Success: Exposed. Failure: meltdown after 1d6 of your turns.",
+      text: "Make an Engineering check. Success: Exposed. Failure: meltdown after 1d6 of your turns.",
+      next: "engineering",
     };
-  return { title: "Meltdown", text: "Meltdown at the end of your next turn." };
+  return {
+    title: "Meltdown",
+    text: "Meltdown at the end of your next turn.",
+    next: "meltdown",
+  };
 }
 
-export function finishCheck(unit: Unit, id: string, status?: string): Unit {
+export const COUNTDOWN = "Meltdown countdown";
+export function finishCheck(
+  unit: Unit,
+  id: string,
+  status?: string,
+  more: Partial<Unit> = {},
+  timer?: AddTimer,
+): Unit {
   return change(unit, "Check", {
+    ...more,
     checks: unit.checks.filter((c) => c.id !== id),
-    effects: status ? withEffect(unit.effects, status, unit) : unit.effects,
+    effects: status
+      ? withEffect(unit.effects, status, unit, timer)
+      : unit.effects,
   });
 }
 
-export function addEffect(unit: Unit, name: string, timer?: AddTimer): Unit {
+export const destroy = (unit: Unit, label = "Destroyed"): Unit =>
+  change(unit, label, { destroyed: true, checks: [], meltdown: "" });
+/** Brings it back with whatever it has left, and at least 1 of everything it needs. */
+export const undestroy = (unit: Unit): Unit =>
+  change(unit, "Not destroyed", {
+    destroyed: false,
+    structure: Math.max(1, unit.structure),
+    hp: Math.max(1, unit.hp),
+  });
+export const stopMeltdown = (unit: Unit): Unit =>
+  change(unit, "Meltdown stopped", {
+    meltdown: unit.stress <= 0 ? "stopped" : "",
+  });
+
+/** Every weapon on a mount, or one system, is destroyed by System Trauma. */
+export const breakItems = (
+  unit: Unit,
+  check: string,
+  label: string,
+  ids: string[],
+): Unit =>
+  change(unit, `${label} destroyed`, {
+    checks: unit.checks.filter((c) => c.id !== check),
+    gear: {
+      ...unit.gear,
+      ...Object.fromEntries(
+        ids.map((id) => [id, { ...unit.gear[id], destroyed: true }]),
+      ),
+    },
+  });
+
+export function addEffect(
+  unit: Unit,
+  name: string,
+  timer?: AddTimer,
+  note?: string,
+): Unit {
+  const effects = withEffect(unit.effects, name, unit, timer);
   return change(unit, name, {
-    effects: withEffect(unit.effects, name, unit, timer),
+    effects: note
+      ? effects.map((e) => (e.name === name && !e.note ? { ...e, note } : e))
+      : effects,
   });
 }
 
@@ -309,6 +383,9 @@ const repaired = (u: Unit): Partial<Unit> => ({
   burn: 0,
   effects: [],
   checks: [],
+  destroyed: false,
+  meltdown: "",
+  marks: {},
 });
 
 export const fullRepair = (unit: Unit): Unit =>
@@ -373,12 +450,20 @@ export function loseOne(unit: Unit, key: "structure" | "stress"): Unit {
       dice: max - remaining,
       remaining,
     });
-  return change(unit, `Lost 1 ${key}`, { [key]: remaining, checks });
+  return change(unit, `Lost 1 ${key}`, {
+    [key]: remaining,
+    checks,
+    ...(key === "stress" &&
+      remaining === 0 &&
+      unit.stress > 0 && { meltdown: "coming" as const }),
+  });
 }
 
-export const isDestroyed = (u: Unit) => u.structure <= 0;
+export const isDestroyed = (u: Unit) => u.destroyed || u.structure <= 0;
 export const isMeltingDown = (u: Unit) =>
-  !isDestroyed(u) && u.stressMax > 0 && u.stress <= 0;
+  !isDestroyed(u) &&
+  (u.meltdown === "coming" ||
+    (u.stressMax > 0 && u.stress <= 0 && u.meltdown !== "stopped"));
 export const inDangerZone = (u: Unit) =>
   u.heatMax > 0 && u.heat * 2 >= u.heatMax;
 export const hasActed = (u: Unit) => u.acted >= Math.max(1, u.activations);

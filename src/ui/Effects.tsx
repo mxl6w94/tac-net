@@ -3,12 +3,15 @@ import {
   CORE_EFFECTS,
   DANGER_ZONE,
   Effect,
+  EffectInfo,
   findEffect,
+  isCondition,
   searchEffects,
 } from "../lancer/effects";
 import {
   AddTimer,
   editEffect,
+  hasEffect,
   inDangerZone,
   removeEffect,
 } from "../lancer/rules";
@@ -20,7 +23,7 @@ import {
   TimerPatch,
 } from "../lancer/timers";
 import { Unit } from "../lancer/unit";
-import { canSee, clockOf, useStore } from "../store";
+import { canSee, clockOf, sees, useStore } from "../store";
 import { NumberInput } from "./NumberInput";
 
 type Edit = (fn: (u: Unit) => Unit) => void;
@@ -31,7 +34,7 @@ export function EffectPicker({
   onAdd,
 }: {
   active: string[];
-  onAdd: (name: string, timer?: AddTimer) => void;
+  onAdd: (name: string, timer?: AddTimer, note?: string) => void;
 }) {
   const store = useStore();
   const [query, setQuery] = useState("");
@@ -39,7 +42,21 @@ export function EffectPicker({
   const [length, setLength] = useState(1);
   const found = searchEffects(query);
   const custom = query.trim().slice(0, 40);
-  const add = (name: string) => {
+  // Special effects that units on this map can cause, such as "Chained".
+  const special = [
+    ...new Map(
+      store.tokens
+        .filter((t) => t.unit && sees(store, t, "features"))
+        .flatMap((t) => store.sheets[t.unit!.sheet ?? ""]?.effects ?? [])
+        .filter(
+          (e) =>
+            !findEffect(e.name) &&
+            `${e.name} ${e.text}`.toLowerCase().includes(query.toLowerCase()),
+        )
+        .map((e) => [e.name, e]),
+    ).values(),
+  ];
+  const add = (name: string, note?: string) => {
     onAdd(
       name,
       timer === "usual"
@@ -49,19 +66,42 @@ export function EffectPicker({
           : timer === "round"
             ? { turns: length, mode: "round", base: store.combat.round }
             : { turns: length },
+      note,
     );
     setQuery("");
   };
+  const group = (title: string, effects: EffectInfo[]) =>
+    effects.length > 0 && (
+      <section>
+        <h2>{title}</h2>
+        <div className="chips">
+          {effects.map((e) => (
+            <button
+              key={e.name}
+              title={e.terse}
+              disabled={active.includes(e.name)}
+              onClick={() => add(e.name)}
+            >
+              {e.name}
+              {query && <small> {e.terse}</small>}
+            </button>
+          ))}
+        </div>
+      </section>
+    );
   return (
     <div className="stack">
       <input
         type="search"
         aria-label="Search effects"
-        placeholder="Search or type your own"
+        placeholder="Search effects or type your own"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === "Enter" && custom) add(found[0]?.name ?? custom);
+          if (e.key !== "Enter" || !custom) return;
+          if (found[0]) add(found[0].name);
+          else if (special[0]) add(special[0].name, special[0].text);
+          else add(custom);
         }}
       />
       <div className="timer-choice">
@@ -83,17 +123,29 @@ export function EffectPicker({
           />
         )}
       </div>
+      {group("Conditions", found.filter(isCondition))}
+      {group(
+        "Statuses",
+        found.filter((e) => !isCondition(e)),
+      )}
+      {special.length > 0 && (
+        <section>
+          <h2>From units on this map</h2>
+          <div className="chips plain">
+            {special.map((e) => (
+              <button
+                key={e.name}
+                title={e.text}
+                disabled={active.includes(e.name)}
+                onClick={() => add(e.name, e.text)}
+              >
+                {e.name}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
       <div className="chips">
-        {found.map((e) => (
-          <button
-            key={e.name}
-            title={e.terse}
-            disabled={active.includes(e.name)}
-            onClick={() => add(e.name)}
-          >
-            {e.name}
-          </button>
-        ))}
         {custom && !findEffect(custom) && !active.includes(custom) && (
           <button className="own" onClick={() => add(custom)}>
             Add &ldquo;{custom}&rdquo;
@@ -271,6 +323,26 @@ function EffectRow({
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+/** Lock On is easy to forget, so remind whoever is attacking. */
+export function LockOnReminder({ unit, edit }: { unit: Unit; edit: Edit }) {
+  if (!hasEffect(unit, "Lock On")) return null;
+  return (
+    <div className="card">
+      <small>Lock On can be used up for +1 accuracy on the attack roll.</small>
+      <button
+        onClick={() =>
+          edit((u) => {
+            const lock = u.effects.find((e) => e.name === "Lock On");
+            return lock ? removeEffect(u, lock.id) : u;
+          })
+        }
+      >
+        Use Lock On
+      </button>
     </div>
   );
 }

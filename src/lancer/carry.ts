@@ -16,6 +16,8 @@ export interface Carried {
   repairs: number;
   pilotHp: number;
   core?: true;
+  destroyed?: true;
+  picks?: Record<string, string>;
   gear?: Record<string, GearState>;
   reserves?: Reserve[];
 }
@@ -48,6 +50,8 @@ export function carriedOf(u: Unit): Omit<Carried, "t"> {
     repairs: u.repairs,
     pilotHp: u.pilotHp,
     ...(u.coreSpent && { core: true as const }),
+    ...(u.destroyed && { destroyed: true as const }),
+    ...(Object.keys(u.picks).length > 0 && { picks: u.picks }),
     ...(Object.keys(gear).length > 0 && { gear }),
     ...(u.reserves.length > 0 && {
       reserves: u.reserves.map(({ id, name, note, used }) => ({
@@ -87,6 +91,8 @@ export function applyCarried(
     repairs: Math.min(c.repairs, u.repairsMax),
     pilotHp: Math.min(c.pilotHp, u.pilotHpMax),
     coreSpent: !!c.core,
+    destroyed: !!c.destroyed,
+    picks: c.picks ?? {},
     gear: c.gear ?? {},
     reserves: [...saved, ...extra],
   };
